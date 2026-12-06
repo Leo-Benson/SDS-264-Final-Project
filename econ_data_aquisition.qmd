@@ -1,0 +1,81 @@
+---
+title: "econ_data_aquisition"
+format: html
+editor_options: 
+  chunk_output_type: console
+---
+
+
+## Data Aquisition Using WDI Package
+
+
+
+```{r}
+library(WDI)
+library(tidyverse)
+library(readr)
+
+# Define indicators
+indicators <- c(
+  GDP = "NY.GDP.MKTP.KD",
+  Population_density = "EN.POP.DNST",
+  Poverty = "SI.POV.DDAY",
+  Life_expectancy = "SP.DYN.LE00.IN",
+  UHC = "SH_UHC_SCI"
+)
+
+# Download data for all countries, 2000–latest available
+global_data <- WDI(
+  country = "all",
+  indicator = indicators,
+  start = 2000,
+  extra = TRUE
+) |>
+  filter(region != "Aggregates") |>
+  as_tibble() |>
+  arrange(country, year)
+```
+
+
+
+
+Creating Full Dataset For Plotting:
+
+
+
+```{r}
+malaria <- read_csv("malaria.csv")
+HIV <- read_csv("HIV.csv")
+TB <- read_csv("tuberculosis.csv")
+
+disease_data <-
+  bind_rows(
+  malaria,
+  TB,
+  HIV
+)
+
+
+# adding econ data and removing uneeded columns:
+
+
+
+full_data <- disease_data |>
+  left_join(global_data, join_by("country_code" == "iso3c", year)) |>
+  select(-c(capital, lastupdated, status, iso2c, cases_low, cases_high, deaths_low, deaths_high, incidence_rate_low, incidence_rate_high, mortality_rate_low, mortality_rate_high, capital))
+
+
+
+
+```
+
+
+
+
+
+
+
+
+
+
+
