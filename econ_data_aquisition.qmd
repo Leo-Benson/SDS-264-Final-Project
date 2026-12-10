@@ -66,6 +66,8 @@ full_data <- disease_data |>
 
 
 
+write.csv(full_data, "full.csv", row.names = FALSE)
+
 
 ```
 
