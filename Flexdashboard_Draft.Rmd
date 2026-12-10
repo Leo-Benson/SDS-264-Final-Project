@@ -1,0 +1,263 @@
+---
+title: "Global Disease Statistics"
+output:
+  flexdashboard::flex_dashboard
+runtime: shiny
+---
+
+
+```{r}
+library(shiny)
+library(leaflet)
+library(sf)
+library(rnaturalearth)
+library(dplyr)
+library(viridisLite)
+library(scales)
+library(readr)
+
+full_data <- read_csv("full.csv")
+
+```
+
+
+```{r}
+world <- ne_countries(
+  scale = "medium",
+  returnclass = "sf"
+) |>
+   select(
+    country = admin,
+    country_code = iso_a3,
+    geometry
+  )
+```
+
+
+```{r}
+full_data <- full_data |>
+  select(
+    disease,
+    country_code,
+    year,
+    cases,
+    deaths,
+    mortality_rate,
+    incidence_rate
+  ) |>
+  filter(disease == "Malaria")
+
+malaria_map_data <- world |>
+  left_join(
+    full_data,
+    by = "country_code"
+  )
+
+
+
+
+
+```
+
+
+
+Column {.sidebar}
+-----------------------------------------------------------------------
+
+### Map Controls
+
+```{r}
+selectInput(
+  "stat",
+  "Select Statistic:",
+  choices = c(
+    "Cases" = "cases",
+    "Deaths" = "deaths",
+    "Mortality Rate" = "mortality_rate",
+    "Incidence Rate" = "incidence_rate"
+  ),
+  selected = "cases"
+)
+
+sliderInput(
+  "year",
+  "Select Year:",
+  min = min(full_data$year, na.rm = TRUE),
+  max = max(full_data$year, na.rm = TRUE),
+  value = max(full_data$year, na.rm = TRUE),
+  step = 1,
+  sep = "",
+  animate = animationOptions(
+    interval = 1000,
+    loop = FALSE
+  )
+)
+
+
+
+
+```
+
+
+
+Column {data-width=300}
+-----------------------------------------------------------------------
+
+### Malaria Map
+
+
+```{r}
+leafletOutput("malaria_map", height = "700px")
+```
+
+
+
+
+
+
+
+```{r}
+
+
+stat_labels <- c(
+  cases = "Malaria Cases",
+  deaths = "Malaria Deaths",
+  mortality_rate = "Mortality Rate",
+  incidence_rate = "Incidence Rate"
+)
+
+filtered_map_data <- reactive({
+
+  # Filter malaria data to selected year
+  year_data <- full_data |>
+    filter(year == input$year) |>
+    select(
+      country_code,
+      all_of(input$stat)
+    )
+
+  # Join selected year onto ALL world polygons
+  world |>
+    left_join(
+      year_data,
+      by = "country_code"
+    ) |>
+    mutate(
+      fill_value = .data[[input$stat]]
+    )
+
+})
+
+```
+
+
+
+```{r}
+output$malaria_map <- renderLeaflet({
+
+  # Get filtered reactive data
+  data <- filtered_map_data()
+
+  vals <- data$fill_value[
+    is.finite(data$fill_value)
+  ]
+
+  validate(
+    need(
+      length(vals) > 0,
+      "No data available for this year and statistic."
+    )
+  )
+
+  # Dynamic color range
+ # Fixed scale across all years for selected statistic
+color_range <- range(
+  malaria_map_data[[input$stat]],
+  na.rm = TRUE
+)
+
+# Fixed legend breaks
+legend_breaks <- pretty(
+  color_range,
+  n = 6
+)
+
+
+# Handle cases where minimum equals maximum
+if (color_range[1] == color_range[2]) {
+  color_range <- color_range + c(-0.5, 0.5)
+}
+ 
+  # Dynamic color palette
+  pal <- colorNumeric(
+    palette = viridisLite::viridis(256, option = "C"),
+    domain = color_range,
+     na.color = "#BDBDBD"
+  )
+
+  selected_label <- stat_labels[[input$stat]]
+
+  # Hover labels
+  data$hover_label <- ifelse(
+    is.na(data$fill_value),
+    paste0(data$country, ": No data"),
+    paste0(
+      data$country,
+      "<br>",
+      selected_label,
+      ": ",
+      comma(data$fill_value, accuracy = 0.01)
+    )
+  )
+
+  # Create map
+  leaflet(data) |>
+
+    addTiles() |>
+
+    addPolygons(
+      fillColor = ~pal(fill_value),
+      fillOpacity = 0.85,
+      color = "white",
+      weight = 0.5,
+      opacity = 1,
+
+      label = ~lapply(hover_label, htmltools::HTML),
+
+      highlightOptions = highlightOptions(
+        weight = 2,
+        color = "black",
+        fillOpacity = 0.95,
+        bringToFront = TRUE
+      ),
+
+      smoothFactor = 0.5
+
+    ) |>
+
+    addLegend(
+  position = "bottomright",
+  pal = pal,
+  values = color_range,
+  bins = legend_breaks,
+
+  title = paste(
+    selected_label,
+    input$year,
+    sep = "<br>"
+  ),
+
+  labFormat = labelFormat(
+    big.mark = ",",
+    digits = 2
+  ),
+
+  opacity = 0.9
+)
+})
+```
+
+
+
+
+
