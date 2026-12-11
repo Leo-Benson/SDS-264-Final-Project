@@ -1,3 +1,4 @@
+
 ---
 title: "Global Disease Statistics"
 output:
@@ -5,8 +6,7 @@ output:
 runtime: shiny
 ---
 
-
-```{r}
+```{r setup, include=FALSE}
 library(shiny)
 library(leaflet)
 library(sf)
@@ -16,26 +16,8 @@ library(viridisLite)
 library(scales)
 library(readr)
 
-full_data <- read_csv("full.csv")
-
-```
-
-
-```{r}
-world <- ne_countries(
-  scale = "medium",
-  returnclass = "sf"
-) |>
-   select(
-    country = admin,
-    country_code = iso_a3,
-    geometry
-  )
-```
-
-
-```{r}
-full_data <- full_data |>
+# Load the complete dataset
+full_data <- read_csv("full.csv") |>
   select(
     disease,
     country_code,
@@ -44,122 +26,75 @@ full_data <- full_data |>
     deaths,
     mortality_rate,
     incidence_rate
-  ) |>
+  )
+
+# Create separate datasets for each disease
+malaria_data <- full_data |>
   filter(disease == "Malaria")
 
-malaria_map_data <- world |>
-  left_join(
-    full_data,
-    by = "country_code"
+HIV_data <- full_data |>
+  filter(disease == "HIV/AIDS")
+
+# Create tuberculosis dataset
+TB_data <- full_data |>
+  filter(disease == "Tuberculosis")
+
+# Load world country boundaries
+world <- ne_countries(
+  scale = "medium",
+  returnclass = "sf"
+) |>
+  select(
+    country = admin,
+    country_code = iso_a3,
+    geometry
   )
 
-
-
-
-
-```
-
-
-
-Column {.sidebar}
------------------------------------------------------------------------
-
-### Map Controls
-
-```{r}
-selectInput(
-  "stat",
-  "Select Statistic:",
-  choices = c(
-    "Cases" = "cases",
-    "Deaths" = "deaths",
-    "Mortality Rate" = "mortality_rate",
-    "Incidence Rate" = "incidence_rate"
-  ),
-  selected = "cases"
+# Statistic choices
+stat_choices <- c(
+  "Cases" = "cases",
+  "Deaths" = "deaths",
+  "Mortality Rate" = "mortality_rate",
+  "Incidence Rate" = "incidence_rate"
 )
 
-sliderInput(
-  "year",
-  "Select Year:",
-  min = min(full_data$year, na.rm = TRUE),
-  max = max(full_data$year, na.rm = TRUE),
-  value = max(full_data$year, na.rm = TRUE),
-  step = 1,
-  sep = "",
-  animate = animationOptions(
-    interval = 1000,
-    loop = FALSE
-  )
-)
-
-
-
-
-```
-
-
-
-Column {data-width=300}
------------------------------------------------------------------------
-
-### Malaria Map
-
-
-```{r}
-leafletOutput("malaria_map", height = "700px")
-```
-
-
-
-
-
-
-
-```{r}
-
-
+# Statistic labels
 stat_labels <- c(
-  cases = "Malaria Cases",
-  deaths = "Malaria Deaths",
+  cases = "Cases",
+  deaths = "Deaths",
   mortality_rate = "Mortality Rate",
   incidence_rate = "Incidence Rate"
 )
+```
 
-filtered_map_data <- reactive({
+```{r map-function, include=FALSE}
+# Reusable function for creating disease maps
+create_disease_map <- function(disease_data,
+                               selected_year,
+                               selected_stat,
+                               disease_name) {
 
-  # Filter malaria data to selected year
-  year_data <- full_data |>
-    filter(year == input$year) |>
+  # Filter data to the selected year
+  year_data <- disease_data |>
+    filter(year == selected_year) |>
     select(
       country_code,
-      all_of(input$stat)
+      all_of(selected_stat)
     )
 
-  # Join selected year onto ALL world polygons
-  world |>
+  # Join disease data with world boundaries
+  map_data <- world |>
     left_join(
       year_data,
       by = "country_code"
     ) |>
     mutate(
-      fill_value = .data[[input$stat]]
+      fill_value = .data[[selected_stat]]
     )
 
-})
-
-```
-
-
-
-```{r}
-output$malaria_map <- renderLeaflet({
-
-  # Get filtered reactive data
-  data <- filtered_map_data()
-
-  vals <- data$fill_value[
-    is.finite(data$fill_value)
+  # Check whether data are available
+  vals <- map_data$fill_value[
+    is.finite(map_data$fill_value)
   ]
 
   validate(
@@ -169,60 +104,64 @@ output$malaria_map <- renderLeaflet({
     )
   )
 
-  # Dynamic color range
- # Fixed scale across all years for selected statistic
-color_range <- range(
-  malaria_map_data[[input$stat]],
-  na.rm = TRUE
-)
+  # Fixed color range across all years
+  all_values <- disease_data[[selected_stat]]
+  all_values <- all_values[is.finite(all_values)]
 
-# Fixed legend breaks
-legend_breaks <- pretty(
-  color_range,
-  n = 6
-)
+# Apply log transformation to the color scale
+color_range <- range(log10(all_values + 1))
 
+  # Handle identical minimum and maximum values
+  if (color_range[1] == color_range[2]) {
+    color_range <- color_range + c(-0.5, 0.5)
+  }
 
-# Handle cases where minimum equals maximum
-if (color_range[1] == color_range[2]) {
-  color_range <- color_range + c(-0.5, 0.5)
-}
- 
-  # Dynamic color palette
+  # Create color palette
   pal <- colorNumeric(
-    palette = viridisLite::viridis(256, option = "C"),
+    palette = viridisLite::viridis(
+      256,
+      option = "C"
+    ),
     domain = color_range,
-     na.color = "#BDBDBD"
+    na.color = "#BDBDBD"
   )
 
-  selected_label <- stat_labels[[input$stat]]
+  # Create statistic label
+  selected_label <- paste(
+    disease_name,
+    stat_labels[[selected_stat]]
+  )
 
-  # Hover labels
-  data$hover_label <- ifelse(
-    is.na(data$fill_value),
-    paste0(data$country, ": No data"),
+  # Create country hover labels
+  map_data$hover_label <- ifelse(
+    !is.finite(map_data$fill_value),
+    paste0(map_data$country, ": No data"),
     paste0(
-      data$country,
+      map_data$country,
       "<br>",
       selected_label,
       ": ",
-      comma(data$fill_value, accuracy = 0.01)
+      comma(
+        map_data$fill_value,
+        accuracy = 0.01
+      )
     )
   )
 
-  # Create map
-  leaflet(data) |>
-
+  # Create interactive map
+  leaflet(map_data) |>
     addTiles() |>
-
     addPolygons(
-      fillColor = ~pal(fill_value),
+      fillColor = ~pal(log10(fill_value + 1)),
       fillOpacity = 0.85,
       color = "white",
       weight = 0.5,
       opacity = 1,
 
-      label = ~lapply(hover_label, htmltools::HTML),
+      label = ~lapply(
+        hover_label,
+        htmltools::HTML
+      ),
 
       highlightOptions = highlightOptions(
         weight = 2,
@@ -232,32 +171,197 @@ if (color_range[1] == color_range[2]) {
       ),
 
       smoothFactor = 0.5
-
     ) |>
-
     addLegend(
   position = "bottomright",
   pal = pal,
   values = color_range,
-  bins = legend_breaks,
+  bins = 6,
 
   title = paste(
     selected_label,
-    input$year,
+    selected_year,
+    "(Log scale)",
     sep = "<br>"
   ),
 
   labFormat = labelFormat(
     big.mark = ",",
-    digits = 2
+    digits = 2,
+    transform = function(x) 10^x - 1
   ),
 
   opacity = 0.9
 )
+}
+```
+
+Malaria
+=====================================
+
+Column {.sidebar}
+-------------------------------------
+
+### Malaria Map Controls
+
+```{r}
+selectInput(
+  "malaria_stat",
+  "Select Statistic:",
+  choices = stat_choices,
+  selected = "cases"
+)
+
+sliderInput(
+  "malaria_year",
+  "Select Year:",
+  min = min(malaria_data$year, na.rm = TRUE),
+  max = max(malaria_data$year, na.rm = TRUE),
+  value = max(malaria_data$year, na.rm = TRUE),
+  step = 1,
+  sep = "",
+  animate = animationOptions(
+    interval = 1000,
+    loop = FALSE
+  )
+)
+```
+
+Column {data-width=800}
+-------------------------------------
+
+### Global Malaria Map
+
+```{r}
+leafletOutput(
+  "malaria_map",
+  height = "700px"
+)
+
+output$malaria_map <- renderLeaflet({
+
+  req(input$malaria_year, input$malaria_stat)
+
+  create_disease_map(
+    disease_data = malaria_data,
+    selected_year = input$malaria_year,
+    selected_stat = input$malaria_stat,
+    disease_name = "Malaria"
+  )
+
+})
+```
+
+HIV
+=====================================
+
+Column {.sidebar}
+-------------------------------------
+
+### HIV Map Controls
+
+```{r}
+selectInput(
+  "HIV_stat",
+  "Select Statistic:",
+  choices = stat_choices,
+  selected = "cases"
+)
+
+sliderInput(
+  "HIV_year",
+  "Select Year:",
+  min = min(HIV_data$year, na.rm = TRUE),
+  max = max(HIV_data$year, na.rm = TRUE),
+  value = max(HIV_data$year, na.rm = TRUE),
+  step = 1,
+  sep = "",
+  animate = animationOptions(
+    interval = 1000,
+    loop = FALSE
+  )
+)
+```
+
+Column {data-width=800}
+-------------------------------------
+
+### Global HIV Map
+
+```{r}
+leafletOutput(
+  "HIV_map",
+  height = "700px"
+)
+
+output$HIV_map <- renderLeaflet({
+
+  req(input$HIV_year, input$HIV_stat)
+
+  create_disease_map(
+    disease_data = HIV_data,
+    selected_year = input$HIV_year,
+    selected_stat = input$HIV_stat,
+    disease_name = "HIV"
+  )
+
 })
 ```
 
 
+Tuberculosis
+=====================================
 
+Column {.sidebar}
+-------------------------------------
 
+### Tuberculosis Map Controls
+
+```{r}
+selectInput(
+  "TB_stat",
+  "Select Statistic:",
+  choices = stat_choices,
+  selected = "cases"
+)
+
+sliderInput(
+  "TB_year",
+  "Select Year:",
+  min = min(TB_data$year, na.rm = TRUE),
+  max = max(TB_data$year, na.rm = TRUE),
+  value = max(TB_data$year, na.rm = TRUE),
+  step = 1,
+  sep = "",
+  animate = animationOptions(
+    interval = 1000,
+    loop = FALSE
+  )
+)
+```
+
+Column {data-width=800}
+-------------------------------------
+
+### Global Tuberculosis Map
+
+```{r}
+leafletOutput(
+  "TB_map",
+  height = "700px"
+)
+
+output$TB_map <- renderLeaflet({
+
+  req(input$TB_year, input$TB_stat)
+
+  create_disease_map(
+    disease_data = TB_data,
+    selected_year = input$TB_year,
+    selected_stat = input$TB_stat,
+    disease_name = "Tuberculosis"
+  )
+
+})
+```
 
