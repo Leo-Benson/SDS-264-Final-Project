@@ -15,6 +15,8 @@ library(dplyr)
 library(viridisLite)
 library(scales)
 library(readr)
+library(tidyverse)
+library(plotly)
 
 # Load the complete dataset
 full_data <- read_csv("full.csv") |>
@@ -65,7 +67,49 @@ stat_labels <- c(
   mortality_rate = "Mortality Rate",
   incidence_rate = "Incidence Rate"
 )
+
 ```
+
+
+
+```{r, echo = FALSE}
+full_scatter <- read_csv("full.csv") |>
+  left_join(world) |>
+  select(
+    disease,
+    country_code,
+    year,
+    cases,
+    deaths,
+    mortality_rate,
+    incidence_rate,
+    GDP,
+    Population_density,
+    Life_expectancy,
+    UHC, 
+    Poverty,
+    country
+  ) 
+  
+  
+
+# Create separate datasets for each disease
+malaria_scatter <- full_scatter |>
+  filter(disease == "Malaria")
+
+HIV_scatter <- full_scatter |>
+  filter(disease == "HIV/AIDS")
+
+# Create tuberculosis dataset
+TB_scatter <- full_scatter |>
+  filter(disease == "Tuberculosis")
+
+
+```
+
+
+
+
 
 ```{r map-function, include=FALSE}
 # Reusable function for creating disease maps
@@ -364,4 +408,153 @@ output$TB_map <- renderLeaflet({
 
 })
 ```
+
+
+
+
+Scatter Plot Malaria Example
+==========================
+
+Inputs {.sidebar}
+-------------------------
+
+
+```{r, echo = FALSE}
+inputPanel(
+  selectInput(
+    "x",
+    label = "x-axis variable:",
+    choices = c(
+      "Population Density" = "Population_density",
+      "GDP" = "GDP",
+      "Poverty" = "Poverty",
+      "Life Expectancy" = "Life_expectancy",
+      "UHC" = "UHC"
+    ),
+    selected = "Population_density"
+  ),
+
+  selectInput(
+    "y",
+    label = "y-axis variable:",
+    choices = c(
+      "Cases" = "cases",
+      "Deaths" = "deaths",
+      "Mortality Rate" = "mortality_rate",
+      "Incidence Rate" = "incidence_rate"
+    ),
+    selected = "cases"
+  ),
+
+  sliderInput(
+    "malaria_year",
+    "Select Year:",
+    min = min(malaria_scatter$year, na.rm = TRUE),
+    max = max(malaria_scatter$year, na.rm = TRUE),
+    value = max(malaria_scatter$year, na.rm = TRUE),
+    step = 1,
+    sep = ""
+  ),
+
+  checkboxInput(
+    "remove_outliers",
+    "Remove economic outliers",
+    value = FALSE
+  )
+)
+  
+```
+
+
+
+
+
+Column
+-------------------------
+
+
+```{r, echo=FALSE}
+
+renderPlotly({
+
+  # Filter by selected year
+  plot_data <- malaria_scatter |>
+    filter(year == input$malaria_year) |>
+    filter(
+    is.finite(.data[[input$x]]),
+    is.finite(.data[[input$y]])
+  )
+
+  # Remove economic outliers using IQR
+  if (input$remove_outliers &&
+      input$x %in% c("Population_density", "GDP", "Poverty")) {
+
+    q1 <- quantile(plot_data[[input$x]], 0.25, na.rm = TRUE)
+    q3 <- quantile(plot_data[[input$x]], 0.75, na.rm = TRUE)
+
+    iqr <- q3 - q1
+
+    lower <- q1 - 1.5 * iqr
+    upper <- q3 + 1.5 * iqr
+
+    plot_data <- plot_data |>
+      filter(
+        .data[[input$x]] >= lower,
+        .data[[input$x]] <= upper
+      )
+  }
+
+  # Clean axis labels
+  axis_labels <- c(
+    Population_density = "Population Density",
+    GDP = "GDP per Capita",
+    Poverty = "Poverty",
+    Life_expectancy = "Life Expectancy",
+    UHC = "Universal Health Coverage",
+    cases = "Malaria Cases",
+    deaths = "Malaria Deaths",
+    mortality_rate = "Mortality Rate",
+    incidence_rate = "Incidence Rate"
+  )
+
+  x_label <- axis_labels[[input$x]]
+  y_label <- axis_labels[[input$y]]
+
+  # Create plot
+  p <- ggplot(
+    plot_data,
+    aes(
+      x = .data[[input$x]],
+      y = .data[[input$y]],
+      text = paste0(
+        "Country: ", country,
+        "<br>", x_label, ": ",
+        format(.data[[input$x]], big.mark = ",", digits = 4),
+        "<br>", y_label, ": ",
+        format(.data[[input$y]], big.mark = ",", digits = 4)
+      )
+    )
+  ) +
+    geom_point(alpha = 0.7) +
+    geom_smooth(method = "lm", formula = y ~ x, se = TRUE) +
+    labs(
+      x = x_label,
+      y = y_label,
+      title = paste("Predictors of Malaria", y_label, "in", input$malaria_year)
+    ) +
+    theme_minimal()
+
+  # Convert to interactive Plotly plot
+  ggplotly(p, tooltip = "text")
+
+})
+```
+
+
+
+
+
+
+
+
 
