@@ -3,10 +3,15 @@ title: "Global Disease Burden"
 author: "Leo Benson and Mohamed Akoteye Takane"
 output:
   flexdashboard::flex_dashboard:
+<<<<<<< HEAD
     orientation: columns
     vertical_layout: scroll
     theme: flatly
     source_code: embed
+=======
+    orientation: rows
+    vertical_layout: fill
+>>>>>>> b348334ac6dd9bace0971a03b2a9cc6c3f5113d7
 runtime: shiny
 ---
 
@@ -22,7 +27,10 @@ library(tidyr)
 library(viridisLite)
 library(scales)
 library(readr)
+library(tidyverse)
+library(plotly)
 
+<<<<<<< HEAD
 # The CSV was produced by our WHO and World Bank acquisition documents.
 # Keep full.csv beside this R Markdown file for local runs and publishing.
 full_data <- read_csv("full.csv", show_col_types = FALSE) |>
@@ -254,6 +262,132 @@ create_country_trend <- function(data, disease_name,
     )
 
   # Check whether observations are available
+=======
+# Load the complete dataset
+full_data <- read_csv("full.csv") |>
+  select(
+    disease,
+    country_code,
+    year,
+    cases,
+    deaths,
+    mortality_rate,
+    incidence_rate
+  )
+
+# Create separate datasets for each disease
+malaria_data <- full_data |>
+  filter(disease == "Malaria")
+
+HIV_data <- full_data |>
+  filter(disease == "HIV/AIDS")
+
+# Create tuberculosis dataset
+TB_data <- full_data |>
+  filter(disease == "Tuberculosis")
+
+# Load world country boundaries
+world <- ne_countries(
+  scale = "medium",
+  returnclass = "sf"
+) |>
+  select(
+    country = admin,
+    country_code = iso_a3,
+    geometry
+  )
+
+# Statistic choices
+stat_choices <- c(
+  "Cases" = "cases",
+  "Deaths" = "deaths",
+  "Mortality Rate" = "mortality_rate",
+  "Incidence Rate" = "incidence_rate"
+  
+)
+
+# Statistic labels
+stat_labels <- c(
+  cases = "Cases",
+  deaths = "Deaths",
+  mortality_rate = "Mortality Rate",
+  incidence_rate = "Incidence Rate"
+)
+
+```
+
+
+
+```{r, echo = FALSE}
+full_scatter <- read_csv("full.csv") |>
+  left_join(world) |>
+  select(
+    disease,
+    country_code,
+    year,
+    cases,
+    deaths,
+    mortality_rate,
+    incidence_rate,
+    GDP,
+    Population_density,
+    Life_expectancy,
+    UHC, 
+    Poverty,
+    country
+  ) 
+  
+  
+
+# Create separate datasets for each disease
+malaria_scatter <- full_scatter |>
+  filter(disease == "Malaria")
+
+HIV_scatter <- full_scatter |>
+  filter(disease == "HIV/AIDS")
+
+# Create tuberculosis dataset
+TB_scatter <- full_scatter |>
+  filter(disease == "Tuberculosis")
+
+
+```
+
+
+
+
+
+```{r map-function, include=FALSE}
+# Reusable function for creating disease maps
+create_disease_map <- function(disease_data,
+                               selected_year,
+                               selected_stat,
+                               disease_name) {
+
+  # Filter data to the selected year
+  year_data <- disease_data |>
+    filter(year == selected_year) |>
+    select(
+      country_code,
+      all_of(selected_stat)
+    )
+
+  # Join disease data with world boundaries
+  map_data <- world |>
+    left_join(
+      year_data,
+      by = "country_code"
+    ) |>
+    mutate(
+      fill_value = .data[[selected_stat]]
+    )
+
+  # Check whether data are available
+  vals <- map_data$fill_value[
+    is.finite(map_data$fill_value)
+  ]
+
+>>>>>>> b348334ac6dd9bace0971a03b2a9cc6c3f5113d7
   validate(
     need(
       any(is.finite(trend$value)),
@@ -261,6 +395,7 @@ create_country_trend <- function(data, disease_name,
     )
   )
 
+<<<<<<< HEAD
   name <- first(trend$country_name)
 
   # Preserve gaps for missing years
@@ -357,10 +492,71 @@ body, .dashboard-page-wrapper { background: #f0f5f5; }
 
 Overview
 =====================================
+=======
+  # Fixed color range across all years
+  all_values <- disease_data[[selected_stat]]
+  all_values <- all_values[is.finite(all_values)]
+
+# Apply log transformation to the color scale
+color_range <- range(log10(all_values + 1))
+
+  # Handle identical minimum and maximum values
+  if (color_range[1] == color_range[2]) {
+    color_range <- color_range + c(-0.5, 0.5)
+  }
+
+  # Create color palette
+  pal <- colorNumeric(
+    palette = viridisLite::viridis(
+      256,
+      option = "C"
+    ),
+    domain = color_range,
+    na.color = "#BDBDBD"
+  )
+
+  # Create statistic label
+  selected_label <- paste(
+    disease_name,
+    stat_labels[[selected_stat]]
+  )
+
+  # Create country hover labels
+  map_data$hover_label <- ifelse(
+    !is.finite(map_data$fill_value),
+    paste0(map_data$country, ": No data"),
+    paste0(
+      map_data$country,
+      "<br>",
+      selected_label,
+      ": ",
+      comma(
+        map_data$fill_value,
+        accuracy = 0.01
+      )
+    )
+  )
+
+  # Create interactive map
+  leaflet(map_data) |>
+    addTiles() |>
+    addPolygons(
+      fillColor = ~pal(log10(fill_value + 1)),
+      fillOpacity = 0.85,
+      color = "white",
+      weight = 0.5,
+      opacity = 1,
+
+      label = ~lapply(
+        hover_label,
+        htmltools::HTML
+      ),
+>>>>>>> b348334ac6dd9bace0971a03b2a9cc6c3f5113d7
 
 Column {data-width=550}
 -------------------------------------
 
+<<<<<<< HEAD
 ### Project Overview
 
 <div class="story-intro">
@@ -389,6 +585,27 @@ htmltools::div(
     class = "kpi",
     tags$strong(n_distinct(full_data$country_code)),
     tags$span("Countries and territories")
+=======
+      smoothFactor = 0.5
+    ) |>
+    addLegend(
+  position = "bottomright",
+  pal = pal,
+  values = color_range,
+  bins = 6,
+
+  title = paste(
+    selected_label,
+    selected_year,
+    "(Log scale)",
+    sep = "<br>"
+  ),
+
+  labFormat = labelFormat(
+    big.mark = ",",
+    digits = 2,
+    transform = function(x) 10^x - 1
+>>>>>>> b348334ac6dd9bace0971a03b2a9cc6c3f5113d7
   ),
   htmltools::div(
     class = "kpi",
@@ -396,6 +613,7 @@ htmltools::div(
     tags$span("Infectious diseases")
   )
 )
+<<<<<<< HEAD
 ```
 
 **Research Questions**
@@ -532,6 +750,101 @@ output$malaria_map <- renderLeaflet({
     input$malaria_stat,
     "Malaria"
   )
+=======
+}
+```
+
+Malaria
+=====================================
+
+Inputs {.sidebar}
+------------------------------------
+### Map Inputs 
+
+
+```{r}
+selectInput(
+  "malaria_stat",
+  "Select Statistic:",
+  choices = stat_choices,
+  selected = "cases"
+)
+
+sliderInput(
+  "malaria_year",
+  "Select Year:",
+  min = min(malaria_data$year, na.rm = TRUE),
+  max = max(malaria_data$year, na.rm = TRUE),
+  value = max(malaria_data$year, na.rm = TRUE),
+  step = 1,
+  sep = "",
+  animate = animationOptions(
+    interval = 1000,
+    loop = FALSE
+  )
+)
+```
+
+
+### Scatter Plot Controls 
+
+
+```{r, echo = FALSE}
+inputPanel(
+  selectInput(
+    "x",
+    label = "x-axis variable:",
+    choices = c(
+      "Population Density" = "Population_density",
+      "GDP" = "GDP",
+      "Poverty" = "Poverty",
+      "Life Expectancy" = "Life_expectancy",
+      "UHC" = "UHC"
+    ),
+    selected = "Population_density"
+  ),
+
+  selectInput(
+    "y",
+    label = "y-axis variable:",
+    choices = stat_choices,
+    selected = "cases"
+  ),
+  checkboxInput(
+    "remove_outliers",
+    "Remove economic outliers",
+    value = FALSE
+  )
+)
+  
+```
+
+
+
+Row {data-height=600}
+------------------------------------
+
+
+### Global Malaria Map
+
+```{r}
+leafletOutput(
+  "malaria_map",
+  height = "700px"
+)
+
+output$malaria_map <- renderLeaflet({
+
+  req(input$malaria_year, input$malaria_stat)
+
+  create_disease_map(
+    disease_data = malaria_data,
+    selected_year = input$malaria_year,
+    selected_stat = input$malaria_stat,
+    disease_name = "Malaria"
+  )
+
+>>>>>>> b348334ac6dd9bace0971a03b2a9cc6c3f5113d7
 })
 ```
 
@@ -549,6 +862,479 @@ We used a logarithmic color scale to account for the large differences in diseas
 - **Mortality rate:** Deaths per 100,000 population.
 
 Gray countries represent missing or unmatched data, not necessarily the absence of malaria.
+
+Row {data-height=400}
+------------------------------------
+
+### Scatter Plot {data-width=65}
+
+
+```{r, echo=FALSE}
+
+renderPlotly({
+
+  # Filter by selected year
+  plot_data <- malaria_scatter |>
+    filter(year == input$malaria_year) |>
+    filter(
+    is.finite(.data[[input$x]]),
+    is.finite(.data[[input$y]])
+  )
+
+  # Remove economic outliers using IQR
+  if (input$remove_outliers &&
+      input$x %in% c("Population_density", "GDP", "Poverty","UHC","Life_expectancy")) {
+
+    q1 <- quantile(plot_data[[input$x]], 0.25, na.rm = TRUE)
+    q3 <- quantile(plot_data[[input$x]], 0.75, na.rm = TRUE)
+
+    iqr <- q3 - q1
+
+    lower <- q1 - 1.5 * iqr
+    upper <- q3 + 1.5 * iqr
+
+    plot_data <- plot_data |>
+      filter(
+        .data[[input$x]] >= lower,
+        .data[[input$x]] <= upper
+      )
+  }
+
+  # Clean axis labels
+  axis_labels <- c(
+    Population_density = "Population Density",
+    GDP = "GDP per Capita",
+    Poverty = "Poverty",
+    Life_expectancy = "Life Expectancy",
+    UHC = "Universal Health Coverage",
+    cases = "Malaria Cases",
+    deaths = "Malaria Deaths",
+    mortality_rate = "Mortality Rate",
+    incidence_rate = "Incidence Rate",
+    Poverty = "Poverty"
+    
+  )
+
+  x_label <- axis_labels[[input$x]]
+  y_label <- axis_labels[[input$y]]
+
+  # Create plot
+  p <- ggplot(
+    plot_data,
+    aes(
+      x = .data[[input$x]],
+      y = .data[[input$y]],
+      text = paste0(
+        "Country: ", country,
+        "<br>", x_label, ": ",
+        format(.data[[input$x]], big.mark = ",", digits = 4),
+        "<br>", y_label, ": ",
+        format(.data[[input$y]], big.mark = ",", digits = 4)
+      )
+    )
+  ) +
+    geom_point(alpha = 0.7) +
+    geom_smooth(method = "lm", formula = y ~ x, se = TRUE) +
+    labs(
+      x = x_label,
+      y = y_label,
+      title = paste("Predictors of Malaria", y_label, "in", input$malaria_year)
+    ) +
+    theme_minimal()
+
+  # Convert to interactive Plotly plot
+  ggplotly(p, tooltip = "text")
+
+})
+```
+
+
+### Key Findings {data-width=35}
+
+
+These are notes on our graphs! We will make it tabbed with good explanations.
+
+
+
+HIV
+=====================================
+
+Inputs {.sidebar data-width=250}
+-------------------------------------
+
+### HIV Map Controls 
+
+```{r}
+selectInput(
+  "HIV_stat",
+  "Select Statistic:",
+  choices = stat_choices,
+  selected = "cases"
+)
+
+sliderInput(
+  "HIV_year",
+  "Select Year:",
+  min = min(HIV_data$year, na.rm = TRUE),
+  max = max(HIV_data$year, na.rm = TRUE),
+  value = max(HIV_data$year, na.rm = TRUE),
+  step = 1,
+  sep = "",
+  animate = animationOptions(
+    interval = 1000,
+    loop = FALSE
+  )
+)
+```
+
+
+### Scatter Plot Controls
+
+
+```{r, echo = FALSE}
+inputPanel(
+  selectInput(
+    "x",
+    label = "x-axis variable:",
+    choices = c(
+      "Population Density" = "Population_density",
+      "GDP" = "GDP",
+      "Poverty" = "Poverty",
+      "Life Expectancy" = "Life_expectancy",
+      "UHC" = "UHC"
+    ),
+    selected = "Population_density"
+  ),
+
+  selectInput(
+    "y",
+    label = "y-axis variable:",
+    choices = stat_choices,
+    selected = "cases"
+  ),
+
+  checkboxInput(
+    "remove_outliers",
+    "Remove economic outliers",
+    value = FALSE
+  )
+)
+  
+```
+
+
+Row {data-height=600}
+------------------------------------
+
+### Global HIV Map
+
+```{r}
+leafletOutput(
+  "HIV_map",
+  height = "700px"
+)
+
+output$HIV_map <- renderLeaflet({
+
+  req(input$HIV_year, input$HIV_stat)
+
+  create_disease_map(
+    disease_data = HIV_data,
+    selected_year = input$HIV_year,
+    selected_stat = input$HIV_stat,
+    disease_name = "HIV"
+  )
+
+})
+```
+
+
+Row {data-height=400}
+------------------------------------
+
+### HIV Scatter Plot {data-width=65}
+
+
+```{r, echo=FALSE}
+
+renderPlotly({
+
+  # Filter by selected year
+  plot_data <- HIV_scatter |>
+    filter(year == input$HIV_year) |>
+    filter(
+    is.finite(.data[[input$x]]),
+    is.finite(.data[[input$y]])
+  )
+
+  # Remove economic outliers using IQR
+  if (input$remove_outliers &&
+      input$x %in% c("Population_density", "GDP", "Poverty","UHC","Life_expectancy")) {
+
+    q1 <- quantile(plot_data[[input$x]], 0.25, na.rm = TRUE)
+    q3 <- quantile(plot_data[[input$x]], 0.75, na.rm = TRUE)
+
+    iqr <- q3 - q1
+
+    lower <- q1 - 1.5 * iqr
+    upper <- q3 + 1.5 * iqr
+
+    plot_data <- plot_data |>
+      filter(
+        .data[[input$x]] >= lower,
+        .data[[input$x]] <= upper
+      )
+  }
+
+  # Clean axis labels
+  axis_labels <- c(
+    Population_density = "Population Density",
+    GDP = "GDP per Capita",
+    Poverty = "Poverty",
+    Life_expectancy = "Life Expectancy",
+    UHC = "Universal Health Coverage",
+    cases = "HIV Cases",
+    deaths = "HIV Deaths",
+    mortality_rate = "Mortality Rate",
+    incidence_rate = "Incidence Rate",
+    Poverty = "Poverty"
+  )
+
+  x_label <- axis_labels[[input$x]]
+  y_label <- axis_labels[[input$y]]
+
+  # Create plot
+  p <- ggplot(
+    plot_data,
+    aes(
+      x = .data[[input$x]],
+      y = .data[[input$y]],
+      text = paste0(
+        "Country: ", country,
+        "<br>", x_label, ": ",
+        format(.data[[input$x]], big.mark = ",", digits = 4),
+        "<br>", y_label, ": ",
+        format(.data[[input$y]], big.mark = ",", digits = 4)
+      )
+    )
+  ) +
+    geom_point(alpha = 0.7) +
+    geom_smooth(method = "lm", formula = y ~ x, se = TRUE) +
+    labs(
+      x = x_label,
+      y = y_label,
+      title = paste("Predictors of", y_label, "in", input$HIV_year)
+    ) +
+    theme_minimal()
+
+  # Convert to interactive Plotly plot
+  ggplotly(p, tooltip = "text")
+
+})
+```
+
+
+### Key Findings {data-width=35}
+
+
+These are notes on our graphs! We will make it tabbed with good explanations.
+
+
+
+
+
+Tuberculosis
+=====================================
+
+Inputs {.sidebar data-width=250}
+-------------------------------------
+
+### Tuberculosis Map Controls
+
+```{r}
+selectInput(
+  "TB_stat",
+  "Select Statistic:",
+  choices = stat_choices,
+  selected = "cases"
+)
+
+sliderInput(
+  "TB_year",
+  "Select Year:",
+  min = min(TB_data$year, na.rm = TRUE),
+  max = max(TB_data$year, na.rm = TRUE),
+  value = max(TB_data$year, na.rm = TRUE),
+  step = 1,
+  sep = "",
+  animate = animationOptions(
+    interval = 1000,
+    loop = FALSE
+  )
+)
+```
+
+
+
+
+### Scatter Plot Controls
+
+
+```{r, echo = FALSE}
+inputPanel(
+  selectInput(
+    "x",
+    label = "x-axis variable:",
+    choices = c(
+      "Population Density" = "Population_density",
+      "GDP" = "GDP",
+      "Poverty" = "Poverty",
+      "Life Expectancy" = "Life_expectancy",
+      "UHC" = "UHC"
+    ),
+    selected = "Population_density"
+  ),
+
+  selectInput(
+    "y",
+    label = "y-axis variable:",
+    choices = stat_choices,
+    selected = "cases"
+  ),
+
+  checkboxInput(
+    "remove_outliers",
+    "Remove economic outliers",
+    value = FALSE
+  )
+)
+  
+```
+
+
+Row {data-width=600}
+-------------------------------------
+
+### Global Tuberculosis Map
+
+```{r}
+leafletOutput(
+  "TB_map",
+  height = "700px"
+)
+
+output$TB_map <- renderLeaflet({
+
+  req(input$TB_year, input$TB_stat)
+
+  create_disease_map(
+    disease_data = TB_data,
+    selected_year = input$TB_year,
+    selected_stat = input$TB_stat,
+    disease_name = "Tuberculosis"
+  )
+
+})
+```
+
+
+
+Row {data-width=400}
+-------------------------------------
+
+
+### Tuberculosis Scatter Plot {data-width=65}
+
+
+```{r, echo=FALSE}
+
+renderPlotly({
+
+  # Filter by selected year
+  plot_data <- TB_scatter |>
+    filter(year == input$TB_year) |>
+    filter(
+    is.finite(.data[[input$x]]),
+    is.finite(.data[[input$y]])
+  )
+
+  # Remove economic outliers using IQR
+  if (input$remove_outliers &&
+      input$x %in% c("Population_density", "GDP", "Poverty","UHC","Life_expectancy")) {
+
+    q1 <- quantile(plot_data[[input$x]], 0.25, na.rm = TRUE)
+    q3 <- quantile(plot_data[[input$x]], 0.75, na.rm = TRUE)
+
+    iqr <- q3 - q1
+
+    lower <- q1 - 1.5 * iqr
+    upper <- q3 + 1.5 * iqr
+
+    plot_data <- plot_data |>
+      filter(
+        .data[[input$x]] >= lower,
+        .data[[input$x]] <= upper
+      )
+  }
+
+  # Clean axis labels
+  axis_labels <- c(
+    Population_density = "Population Density",
+    GDP = "GDP per Capita",
+    Poverty = "Poverty",
+    Life_expectancy = "Life Expectancy",
+    UHC = "Universal Health Coverage",
+    cases = "TB Cases",
+    deaths = "TB Deaths",
+    mortality_rate = "Mortality Rate",
+    incidence_rate = "Incidence Rate",
+    Poverty = "Poverty"
+  )
+
+  x_label <- axis_labels[[input$x]]
+  y_label <- axis_labels[[input$y]]
+
+  # Create plot
+  p <- ggplot(
+    plot_data,
+    aes(
+      x = .data[[input$x]],
+      y = .data[[input$y]],
+      text = paste0(
+        "Country: ", country,
+        "<br>", x_label, ": ",
+        format(.data[[input$x]], big.mark = ",", digits = 4),
+        "<br>", y_label, ": ",
+        format(.data[[input$y]], big.mark = ",", digits = 4)
+      )
+    )
+  ) +
+    geom_point(alpha = 0.7) +
+    geom_smooth(method = "lm", formula = y ~ x, se = TRUE) +
+    labs(
+      x = x_label,
+      y = y_label,
+      title = paste("Predictors of", y_label, "in", input$TB_year)
+    ) +
+    theme_minimal()
+
+  # Convert to interactive Plotly plot
+  ggplotly(p, tooltip = "text")
+
+})
+```
+
+
+
+### Key Findings {data-width=35}
+
+
+
+These are notes on our graphs! We will make it tabbed with good explanations.
+
+
+
+
 
 
 Column {data-width=460}
