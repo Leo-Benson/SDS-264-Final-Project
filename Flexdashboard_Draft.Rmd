@@ -59,6 +59,7 @@ stat_choices <- c(
   "Deaths" = "deaths",
   "Mortality Rate" = "mortality_rate",
   "Incidence Rate" = "incidence_rate"
+  
 )
 
 # Statistic labels
@@ -294,12 +295,7 @@ inputPanel(
   selectInput(
     "y",
     label = "y-axis variable:",
-    choices = c(
-      "Cases" = "cases",
-      "Deaths" = "deaths",
-      "Mortality Rate" = "mortality_rate",
-      "Incidence Rate" = "incidence_rate"
-    ),
+    choices = stat_choices,
     selected = "cases"
   ),
   checkboxInput(
@@ -360,7 +356,7 @@ renderPlotly({
 
   # Remove economic outliers using IQR
   if (input$remove_outliers &&
-      input$x %in% c("Population_density", "GDP", "Poverty")) {
+      input$x %in% c("Population_density", "GDP", "Poverty","UHC","Life_expectancy")) {
 
     q1 <- quantile(plot_data[[input$x]], 0.25, na.rm = TRUE)
     q3 <- quantile(plot_data[[input$x]], 0.75, na.rm = TRUE)
@@ -387,7 +383,9 @@ renderPlotly({
     cases = "Malaria Cases",
     deaths = "Malaria Deaths",
     mortality_rate = "Mortality Rate",
-    incidence_rate = "Incidence Rate"
+    incidence_rate = "Incidence Rate",
+    Poverty = "Poverty"
+    
   )
 
   x_label <- axis_labels[[input$x]]
@@ -484,12 +482,7 @@ inputPanel(
   selectInput(
     "y",
     label = "y-axis variable:",
-    choices = c(
-      "Cases" = "cases",
-      "Deaths" = "deaths",
-      "Mortality Rate" = "mortality_rate",
-      "Incidence Rate" = "incidence_rate"
-    ),
+    choices = stat_choices,
     selected = "cases"
   ),
 
@@ -532,7 +525,7 @@ output$HIV_map <- renderLeaflet({
 Row {data-height=400}
 ------------------------------------
 
-### HIV Scatter Plot 
+### HIV Scatter Plot {data-width=65}
 
 
 ```{r, echo=FALSE}
@@ -549,7 +542,7 @@ renderPlotly({
 
   # Remove economic outliers using IQR
   if (input$remove_outliers &&
-      input$x %in% c("Population_density", "GDP", "Poverty")) {
+      input$x %in% c("Population_density", "GDP", "Poverty","UHC","Life_expectancy")) {
 
     q1 <- quantile(plot_data[[input$x]], 0.25, na.rm = TRUE)
     q3 <- quantile(plot_data[[input$x]], 0.75, na.rm = TRUE)
@@ -576,7 +569,8 @@ renderPlotly({
     cases = "HIV Cases",
     deaths = "HIV Deaths",
     mortality_rate = "Mortality Rate",
-    incidence_rate = "Incidence Rate"
+    incidence_rate = "Incidence Rate",
+    Poverty = "Poverty"
   )
 
   x_label <- axis_labels[[input$x]]
@@ -613,14 +607,22 @@ renderPlotly({
 ```
 
 
+### Key Findings {data-width=35}
+
+
+These are notes on our graphs! We will make it tabbed with good explanations.
+
+
+
+
 
 Tuberculosis
 =====================================
 
-Row 
+Inputs {.sidebar data-width=250}
 -------------------------------------
 
-### Tuberculosis Map Controls {.sidebar}
+### Tuberculosis Map Controls
 
 ```{r}
 selectInput(
@@ -647,6 +649,45 @@ sliderInput(
 
 
 
+
+### Scatter Plot Controls
+
+
+```{r, echo = FALSE}
+inputPanel(
+  selectInput(
+    "x",
+    label = "x-axis variable:",
+    choices = c(
+      "Population Density" = "Population_density",
+      "GDP" = "GDP",
+      "Poverty" = "Poverty",
+      "Life Expectancy" = "Life_expectancy",
+      "UHC" = "UHC"
+    ),
+    selected = "Population_density"
+  ),
+
+  selectInput(
+    "y",
+    label = "y-axis variable:",
+    choices = stat_choices,
+    selected = "cases"
+  ),
+
+  checkboxInput(
+    "remove_outliers",
+    "Remove economic outliers",
+    value = FALSE
+  )
+)
+  
+```
+
+
+Row {data-width=600}
+-------------------------------------
+
 ### Global Tuberculosis Map
 
 ```{r}
@@ -668,6 +709,105 @@ output$TB_map <- renderLeaflet({
 
 })
 ```
+
+
+
+Row {data-width=400}
+-------------------------------------
+
+
+### Tuberculosis Scatter Plot {data-width=65}
+
+
+```{r, echo=FALSE}
+
+renderPlotly({
+
+  # Filter by selected year
+  plot_data <- TB_scatter |>
+    filter(year == input$TB_year) |>
+    filter(
+    is.finite(.data[[input$x]]),
+    is.finite(.data[[input$y]])
+  )
+
+  # Remove economic outliers using IQR
+  if (input$remove_outliers &&
+      input$x %in% c("Population_density", "GDP", "Poverty","UHC","Life_expectancy")) {
+
+    q1 <- quantile(plot_data[[input$x]], 0.25, na.rm = TRUE)
+    q3 <- quantile(plot_data[[input$x]], 0.75, na.rm = TRUE)
+
+    iqr <- q3 - q1
+
+    lower <- q1 - 1.5 * iqr
+    upper <- q3 + 1.5 * iqr
+
+    plot_data <- plot_data |>
+      filter(
+        .data[[input$x]] >= lower,
+        .data[[input$x]] <= upper
+      )
+  }
+
+  # Clean axis labels
+  axis_labels <- c(
+    Population_density = "Population Density",
+    GDP = "GDP per Capita",
+    Poverty = "Poverty",
+    Life_expectancy = "Life Expectancy",
+    UHC = "Universal Health Coverage",
+    cases = "TB Cases",
+    deaths = "TB Deaths",
+    mortality_rate = "Mortality Rate",
+    incidence_rate = "Incidence Rate",
+    Poverty = "Poverty"
+  )
+
+  x_label <- axis_labels[[input$x]]
+  y_label <- axis_labels[[input$y]]
+
+  # Create plot
+  p <- ggplot(
+    plot_data,
+    aes(
+      x = .data[[input$x]],
+      y = .data[[input$y]],
+      text = paste0(
+        "Country: ", country,
+        "<br>", x_label, ": ",
+        format(.data[[input$x]], big.mark = ",", digits = 4),
+        "<br>", y_label, ": ",
+        format(.data[[input$y]], big.mark = ",", digits = 4)
+      )
+    )
+  ) +
+    geom_point(alpha = 0.7) +
+    geom_smooth(method = "lm", formula = y ~ x, se = TRUE) +
+    labs(
+      x = x_label,
+      y = y_label,
+      title = paste("Predictors of", y_label, "in", input$TB_year)
+    ) +
+    theme_minimal()
+
+  # Convert to interactive Plotly plot
+  ggplotly(p, tooltip = "text")
+
+})
+```
+
+
+
+### Key Findings {data-width=35}
+
+
+
+These are notes on our graphs! We will make it tabbed with good explanations.
+
+
+
+
 
 
 
