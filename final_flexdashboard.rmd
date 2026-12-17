@@ -1,6 +1,5 @@
 ---
 title: "Global Disease Burden"
-author: "Leo Benson and Mohamed Akoteye Takane"
 output:
   flexdashboard::flex_dashboard:
     orientation: columns
@@ -22,11 +21,13 @@ library(tidyr)
 library(viridisLite)
 library(scales)
 library(readr)
+library(plotly)
 
 # The CSV was produced by our WHO and World Bank acquisition documents.
 # Keep full.csv beside this R Markdown file for local runs and publishing.
 full_data <- read_csv("full.csv", show_col_types = FALSE) |>
-  mutate(year = as.integer(year))
+  mutate(year = as.integer(year)) |>
+  filter(between(year, 1999.9, 2026))
 
 metrics <- c("cases", "deaths", "incidence_rate", "mortality_rate")
 diseases <- c("Malaria", "HIV/AIDS", "Tuberculosis")
@@ -143,7 +144,7 @@ map_controls <- function(prefix, data, disease_name, default_country) {
                 min = min(data$year), max = max(data$year),
                 value = max(yrs), step = 1, sep = "",
                 animate = animationOptions(interval = 1000, loop = FALSE)),
-    selectizeInput(paste0(prefix, "_country"), "Country for trend",
+    selectizeInput(paste0(prefix, "_country"), "Country for Trend",
                    choices = country_choices(data), selected = default_country),
     tags$hr(),
     textOutput(paste0(prefix, "_coverage"))
@@ -238,6 +239,7 @@ create_disease_map <- function(disease_data, selected_year, selected_stat,
   }
   m
 }
+
 
 # Country history. Completing years preserves gaps instead of drawing a line
 # across missing years. The dashed line marks the year selected for the map.
@@ -425,6 +427,10 @@ Furthermore, incidence rates are measured differently across the three diseases.
 Our analysis focuses on identifying geographic patterns, historical trends, and associations rather than establishing causal relationships.
 
 
+### About the Authors:{data-height=100}
+
+
+
 Column {data-width=450}
 -------------------------------------
 
@@ -554,10 +560,10 @@ Gray countries represent missing or unmatched data, not necessarily the absence 
 Column {data-width=460}
 -------------------------------------
 
-### Malaria Burden Over Time
+### Malaria Burden Over Time {data-height=500}
 
 ```{r malaria-trend}
-plotOutput("malaria_trend", height = "280px")
+plotOutput("malaria_trend", height = "260px")
 
 output$malaria_trend <- renderPlot({
   req(
@@ -576,12 +582,10 @@ output$malaria_trend <- renderPlot({
 })
 ```
 
-This visualization allows users to investigate how malaria burden has changed within individual countries. Selecting different countries can reveal differences in historical trends and progress.
-
-The dashed vertical line represents the selected map year. Gaps in the line indicate missing observations.
 
 
-### Countries with the Greatest Malaria Burden
+
+### Countries with the Greatest Malaria Burden {data-height=500}
 
 ```{r malaria-top}
 plotOutput("malaria_top", height = "340px")
@@ -598,11 +602,13 @@ output$malaria_top <- renderPlot({
 })
 ```
 
-This ranking identifies the countries with the highest values for the selected health indicator and year.
 
-Switching between cases, deaths, incidence rates, and mortality rates allows users to investigate different dimensions of malaria burden.
+### Understanding The Plots {data-height=200}
 
-The rankings include only countries with available observations.
+**Country Trends:** The dashed line marks the map year. Missing years create gaps.
+
+**Highest Values:** The ranking uses available observations only and retains original units
+
 
 HIV/AIDS
 =====================================
@@ -633,12 +639,20 @@ output$HIV_map <- renderLeaflet({
 })
 ```
 
-<div class="story-foot">Color uses a fixed logarithmic scale for the selected indicator. Hover to see original values. Gray means no mapped observation; scales are not shared across diseases.</div>
+
+### Understanding The Plots {data-height=200}
+
+**Map:** Color uses a fixed logarithmic scale for the selected indicator. Hover to see original values. Gray means no mapped observation; scales are not shared across diseases.
+
+**Country Trends:** The dashed line marks the map year. Missing years create gaps.
+
+**Highest Values:** The ranking uses available observations only and retains original units
+
 
 Column {data-width=460}
 -------------------------------------
 
-### Country trend
+### Country Trend
 
 ```{r HIV-trend}
 plotOutput("HIV_trend", height = "280px")
@@ -649,7 +663,7 @@ output$HIV_trend <- renderPlot({
 })
 ```
 
-The dashed line marks the map year. Missing years create gaps.
+
 
 ### Countries with the highest values
 
@@ -662,7 +676,7 @@ output$HIV_top <- renderPlot({
 })
 ```
 
-The ranking uses available observations only and retains original units.
+
 
 Tuberculosis
 =====================================
@@ -682,10 +696,10 @@ Tuberculosis incidence is measured per 100,000 population. In 2023, Indonesia ha
 Column {data-width=650}
 -------------------------------------
 
-### Geographic distribution
+### Geographic distribution {data-height=700}
 
 ```{r TB-map}
-leafletOutput("TB_map", height = "520px")
+leafletOutput("TB_map", height = "520")
 output$TB_map <- renderLeaflet({
   req(input$TB_year, input$TB_stat)
   create_disease_map(TB_data, input$TB_year, input$TB_stat,
@@ -693,12 +707,19 @@ output$TB_map <- renderLeaflet({
 })
 ```
 
-<div class="story-foot">Color uses a fixed logarithmic scale for the selected indicator. Hover to see original values. Gray means no mapped observation; scales are not shared across diseases.</div>
+### Understanding The Plots {data-height=200}
+
+**Map:** Color uses a fixed logarithmic scale for the selected indicator. Hover to see original values. Gray means no mapped observation; scales are not shared across diseases.
+
+**Country Trends:** The dashed line marks the map year. Missing years create gaps.
+
+**Highest Values:** The ranking uses available observations only and retains original units
+
 
 Column {data-width=460}
 -------------------------------------
 
-### Country trend
+### Country Trend {data-height=430}
 
 ```{r TB-trend}
 plotOutput("TB_trend", height = "280px")
@@ -709,9 +730,9 @@ output$TB_trend <- renderPlot({
 })
 ```
 
-The dashed line marks the map year. Missing years create gaps.
 
-### Countries with the highest values
+
+### Countries with the highest values {data-height=450}
 
 ```{r TB-top}
 plotOutput("TB_top", height = "340px")
@@ -722,7 +743,6 @@ output$TB_top <- renderPlot({
 })
 ```
 
-The ranking uses available observations only and retains original units.
 
 Comparison
 =====================================
@@ -758,7 +778,7 @@ The scatterplot compares countries for one disease at a time. Different diseases
 Column {data-width=470}
 -------------------------------------
 
-### How have estimated deaths changed?
+### How have estimated deaths changed? {data-height=200}
 
 ```{r comparison-deaths}
 change_data <- reactive({
@@ -770,7 +790,7 @@ change_data <- reactive({
   validate(need(nrow(d) > 0, "No matched death observations."))
   d
 })
-plotOutput("death_change", height = "340px")
+plotOutput("death_change", height = "100px")
 output$death_change <- renderPlot({
   d <- change_data()
   ggplot(d, aes(reorder(disease, change), change / 100, fill = disease)) +
@@ -783,9 +803,7 @@ output$death_change <- renderPlot({
 })
 ```
 
-Negative values indicate fewer deaths in the end year. Each disease's matched country set may differ; the results are not complete worldwide estimates.
-
-### Matched country coverage
+### Matched country coverage {data-height=100}
 
 ```{r change-table}
 tableOutput("change_table")
@@ -803,7 +821,7 @@ TB deaths exclude deaths among HIV-positive people. Death definitions differ acr
 Column {data-width=570}
 -------------------------------------
 
-### Is incidence associated with health services or life expectancy?
+### Is incidence associated with health services or life expectancy? {data-height=550}
 
 ```{r health-scatter}
 health_data <- reactive({
@@ -817,27 +835,45 @@ health_data <- reactive({
                 "Not enough paired observations. Try another year or indicator."))
   selected
 })
-plotOutput("health_scatter", height = "420px")
-output$health_scatter <- renderPlot({
+
+output$health_scatter <- renderPlotly({
   d <- health_data()
+
   x_title <- if (input$health_indicator == "UHC")
     "UHC service coverage index (0–100)" else "Life expectancy (years)"
-  ggplot(d, aes(health_value, incidence_rate, color = income_group)) +
-    geom_point(size = 2.6, alpha = 0.75) +
-    scale_y_continuous(trans = "log1p", labels = label_number(big.mark = ",")) +
-    scale_color_manual(values = c("Low income" = "#C65360",
-                                  "Lower middle income" = "#CA8A24",
-                                  "Upper middle income" = "#1C8D86",
-                                  "High income" = "#356C9B",
-                                  "Not classified" = "#9AA4AA")) +
-    labs(x = x_title, y = stat_title(input$health_disease, "incidence_rate"),
-         color = "Income group") + chart_theme
+
+  p <- ggplot(d, aes(health_value, incidence_rate, color = income_group)) +
+    geom_point(
+      aes(text = country),
+      size = 2.6,
+      alpha = 0.75
+    ) +
+    scale_y_continuous(
+      trans = "log1p",
+      labels = label_number(big.mark = ",")
+    ) +
+    scale_color_manual(values = c(
+      "Low income" = "#C65360",
+      "Lower middle income" = "#CA8A24",
+      "Upper middle income" = "#1C8D86",
+      "High income" = "#356C9B",
+      "Not classified" = "#9AA4AA"
+    )) +
+    labs(
+      x = x_title,
+      y = stat_title(input$health_disease, "incidence_rate"),
+      color = "Income group"
+    ) + chart_theme
+
+  ggplotly(p, tooltip = "text")
 })
+
+plotlyOutput("health_scatter", height = "360px")
 ```
 
-Each point represents a country or territory with both indicators available. The vertical axis uses a log(1 + x) transformation while retaining original incidence units. Income classifications are those included in the World Bank download and may not represent historical classifications for every year.
 
-### Interpretation
+
+### Interpretation {data-height=100}
 
 ```{r health-summary}
 textOutput("health_summary")
@@ -853,7 +889,15 @@ output$health_summary <- renderText({
 })
 ```
 
+
+### Understanding The Graphs {data-height=130}
+
+**Incidence Trends:** Each point represents a country or territory with both indicators available. The vertical axis uses a log(1 + x) transformation while retaining original incidence units. Income classifications are those included in the World Bank download and may not represent historical classifications for every year
+
 Universal health coverage (UHC) here refers to a service coverage index, not a percentage of people insured or a direct measure of access for every individual.
+
+**Estimated Deaths:** Negative values indicate fewer deaths in the end year. Each disease's matched country set may differ; the results are not complete worldwide estimates.
+
 
 Conclusion & Methods
 =====================================
