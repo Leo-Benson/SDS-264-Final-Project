@@ -915,6 +915,14 @@ The maps also illustrate why absolute counts and rates answer different question
 
 ### Limitations and next steps
 
+Our global disease dashboard is a tool for observing general trends in Malaria, HIV/AIDS, and Tuberculosis over time; however, it has some notable limitations. First, we were limited to three diseases because of WHO's publicly available data. We identified only three globally relevant diseases that yielded our variables of interest, and although these diseases are extremely impactful globally, we were unable to represent many others. Additionally, within each disease, data was limited in many countries and in certain years. While our dashboard provides useful visualizations of disease trends, there is little statistical analysis of health indicators and how they influence disease incidence.
+
+Our project could serve as a template for further examination of other globally relevant diseases. Future projects could work to acquire the missing data in our dashboard or new data on additional diseases. By acquiring several measures of countries' health services and performing deeper statistical analysis, future projects could complement our visualizations by identifying the most significant contributors to disease incidence.
+
+We hope that others use our publicly available code to add insights and improve our dashboard! Understanding the spread of harmful diseases and the factors that drive their prevalence is important as we strive for a healthier world.
+
+
+
 ### Understanding Our Data
 
 Our dataset combines 12,939 disease-country-year observations across 199 countries and territories. The infectious disease statistics were acquired from the [World Health Organization's Global Health Observatory](https://www.who.int/data/gho), while additional health indicators were obtained from the [World Bank](https://data.worldbank.org/).
@@ -934,7 +942,7 @@ The dashboard verifies unique disease-country-year observations and nonnegative 
 
 ### Visualization choices
 
-I used a logarithmic color scale to account for the large differences in disease statistics across countries. This transformation reduces the influence of extremely large values and makes geographic patterns among countries with lower values more visible. The original values are preserved in the hover labels and map legend to maintain interpretability.
+We used a logarithmic color scale to account for the large differences in disease statistics across countries. This transformation reduces the influence of extremely large values and makes geographic patterns among countries with lower values more visible. The original values are preserved in the hover labels and map legend to maintain interpretability.
 
 The map uses `log10(x + 1)` so zero values can be displayed without taking the logarithm of zero. The color range is fixed across years for a particular disease and statistic. It is not a common scale across all diseases. The country trend and ranking charts use the original values.
 
