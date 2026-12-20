@@ -23,6 +23,9 @@ library(scales)
 library(readr)
 library(plotly)
 
+# Use an alternative graphics renderer for Shiny
+options(shiny.useragg = FALSE)
+
 # The CSV was produced by our WHO and World Bank acquisition documents.
 # Keep full.csv beside this R Markdown file for local runs and publishing.
 full_data <- read_csv("full.csv", show_col_types = FALSE) |>
@@ -1006,7 +1009,8 @@ The map uses `log10(x + 1)` so zero values can be displayed without taking the l
 - [WHO GHO OData API](https://www.who.int/data/gho/info/gho-odata-api)
 - [World Bank Open Data](https://data.worldbank.org/)
 - [Natural Earth country boundaries](https://www.naturalearthdata.com/)
-- Source code: use the **Source Code** menu to view the dashboard code. The acquisition documents and `full.csv` are in our project repository. Add the repository's public URL to this section before submission.
+- Source code: use the **Source Code** menu to view the dashboard code. The acquisition documents and `full.csv` are in our project repository linked [HERE](https://github.com/Leo-Benson/SDS-264-Final-Project/tree/main)
+
 
 Data acquisition and dashboard developed by Leo Benson and Mohamed Akoteye Takane for SDS 264.
 
