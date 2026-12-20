@@ -430,6 +430,10 @@ Our analysis focuses on identifying geographic patterns, historical trends, and 
 ### About the Authors:{data-height=100}
 
 
+We are currently juniors at St. Olaf college both majoring in statistics and data science. For this final project, we wanted to use the R skills learned in our classwork to build an interactive diseases dashboard. Our goal is to educate people who are not familiar with these diseases because of their geographical locations. Furthermore, we wanted to provide a platform for people interested in infections diseases where they can easily read the data in one place. We hope through this project to educate people and show off how mortal these simple diseases are in different places around the world.
+
+
+
 
 Column {data-width=450}
 -------------------------------------
@@ -915,7 +919,7 @@ The maps also illustrate why absolute counts and rates answer different question
 
 ### Limitations and next steps
 
-Our global disease dashboard is a tool for observing general trends in Malaria, HIV/AIDS, and Tuberculosis over time; however, it has some notable limitations. First, we were limited to three diseases because of WHO's publicly available data. We identified only three globally relevant diseases that yielded our variables of interest, and although these diseases are extremely impactful globally, we were unable to represent many others. Additionally, within each disease, data was limited in many countries and in certain years. While our dashboard provides useful visualizations of disease trends, there is little statistical analysis of health indicators and how they influence disease incidence.
+Our global disease dashboard is a tool for observing general trends in Malaria, HIV/AIDS, and Tuberculosis over time; however, it has some notable limitations. First, we were limited to three diseases because of WHO's publicly available data. We identified only three globally relevant diseases that provided our variables of interest, and although these diseases are extremely impactful globally, we were unable to represent many others. Additionally, within each disease, data was limited in many countries and in certain years. While our dashboard provides useful visualizations of disease trends, there is little statistical analysis of health indicators and how they influence disease incidence.
 
 Our project could serve as a template for further examination of other globally relevant diseases. Future projects could work to acquire the missing data in our dashboard or new data on additional diseases. By acquiring several measures of countries' health services and performing deeper statistical analysis, future projects could complement our visualizations by identifying the most significant contributors to disease incidence.
 
