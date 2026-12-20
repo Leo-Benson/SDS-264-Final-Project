@@ -1,5 +1,6 @@
 ---
 title: "Global Disease Burden"
+author: "Leo Benson and Mohamed Akoteye Takane"
 output:
   flexdashboard::flex_dashboard:
     orientation: columns
@@ -23,11 +24,10 @@ library(scales)
 library(readr)
 library(plotly)
 
-# The CSV was produced by our WHO and World Bank acquisition documents.
-# Keep full.csv beside this R Markdown file for local runs and publishing.
+# Load the combined WHO and World Bank data.
 full_data <- read_csv("full.csv", show_col_types = FALSE) |>
   mutate(year = as.integer(year)) |>
-  filter(between(year, 1999.9, 2026))
+  filter(between(year, 2000, 2026))
 
 metrics <- c("cases", "deaths", "incidence_rate", "mortality_rate")
 diseases <- c("Malaria", "HIV/AIDS", "Tuberculosis")
@@ -35,15 +35,14 @@ stopifnot(all(c("disease", "country_code", "year", "country", "UHC",
                 "Life_expectancy", "region", "income", metrics) %in%
                 names(full_data)))
 
-# One row per disease, country and year; no negative health indicators.
+# Check for duplicate rows and invalid health values.
 stopifnot(!anyDuplicated(full_data[c("disease", "country_code", "year")]))
 stopifnot(all(vapply(full_data[metrics], function(x) {
   is.numeric(x) && all(is.na(x) | (is.finite(x) & x >= 0))
 }, logical(1))))
 
 world_raw <- ne_countries(scale = "medium", returnclass = "sf")
-# Natural Earth occasionally uses -99 for unavailable ISO codes.
-# Use its alternative ISO field where present, then its administrative code.
+# Fill missing map codes before joining.
 world <- world_raw |>
   mutate(country_code = na_if(iso_a3, "-99"),
          country_code = coalesce(
@@ -54,12 +53,11 @@ world <- world_raw |>
          )) |>
   select(map_country = admin, country_code, geometry)
 
-# Prefer the published country name, with a map name or code as fallback.
+# Use map names when a country name is missing.
 country_lookup <- world |>
   st_drop_geometry() |>
   distinct(country_code, .keep_all = TRUE)
 
-# Names may be absent for years before the World Bank data begin.
 country_names <- full_data |>
   filter(!is.na(country), nzchar(country)) |>
   arrange(desc(year)) |>
@@ -79,7 +77,7 @@ TB_data <- filter(full_data, disease == "Tuberculosis")
 disease_colors <- c("Malaria" = "#BF770D", "HIV/AIDS" = "#B94B64",
                     "Tuberculosis" = "#217C92")
 
-# Display labels and units for each specific measure.
+# Labels and units differ by disease.
 stat_title <- function(disease_name, stat) {
   if (stat == "cases") {
     if (disease_name == "HIV/AIDS") "People living with HIV" else
@@ -106,7 +104,6 @@ stat_choices <- function(disease_name) {
   choices
 }
 
-# Use clear, consistent typography for all ggplot2 charts.
 chart_theme <- theme_minimal(base_size = 13) +
   theme(panel.grid.minor = element_blank(),
         panel.grid.major.x = element_blank(),
@@ -120,12 +117,10 @@ format_stat <- function(x, stat) {
     comma(x, accuracy = 0.01)
 }
 
-# Available years differ by indicator, especially HIV mortality.
 available_years <- function(data, stat) {
   sort(unique(data$year[is.finite(data[[stat]])]))
 }
 
-# Country select list with the display name and ISO code for disambiguation.
 country_choices <- function(data) {
   choices <- data |>
     distinct(country_code, country_name) |>
@@ -134,48 +129,56 @@ country_choices <- function(data) {
            paste0(choices$country_name, " (", choices$country_code, ")"))
 }
 
-# The disease pages have independent inputs, but share this UI function.
+# Shared controls for the three disease pages.
 map_controls <- function(prefix, data, disease_name, default_country) {
-  yrs <- available_years(data, "cases")
   tagList(
     selectInput(paste0(prefix, "_stat"), "Statistic",
                 choices = stat_choices(disease_name), selected = "cases"),
-    sliderInput(paste0(prefix, "_year"), "Year",
-                min = min(data$year), max = max(data$year),
-                value = max(yrs), step = 1, sep = "",
-                animate = animationOptions(interval = 1000, loop = FALSE)),
-    selectizeInput(paste0(prefix, "_country"), "Country for Trend",
+    uiOutput(paste0(prefix, "_year_control")),
+    selectizeInput(paste0(prefix, "_country"), "Country for trend",
                    choices = country_choices(data), selected = default_country),
     tags$hr(),
     textOutput(paste0(prefix, "_coverage"))
   )
 }
 
-# When an indicator changes, move to the latest available year if needed.
-# The year slider itself preserves its animation and full disease-year range.
 register_controls <- function(prefix, data, input, output, session) {
   stat_id <- paste0(prefix, "_stat")
   year_id <- paste0(prefix, "_year")
-  observeEvent(input[[stat_id]], {
+
+  # Animate complete year ranges; use a menu when years are missing.
+  output[[paste0(prefix, "_year_control")]] <- renderUI({
     req(input[[stat_id]])
     yrs <- available_years(data, input[[stat_id]])
-    current_year <- isolate(input[[year_id]])
-    if (length(yrs) > 0 &&
-        (is.null(current_year) || !current_year %in% yrs)) {
-      updateSliderInput(session, year_id, value = max(yrs))
+    validate(need(length(yrs) > 0, "No years available."))
+    old_year <- isolate(as.integer(input[[year_id]]))
+    chosen <- if (length(old_year) == 1 && !is.na(old_year) && old_year %in% yrs) {
+      old_year
+    } else {
+      max(yrs)
     }
-  }, ignoreInit = TRUE)
+
+    if (length(yrs) > 1 && all(diff(yrs) == 1)) {
+      sliderInput(year_id, "Year", min = min(yrs), max = max(yrs),
+                  value = chosen, step = 1, sep = "",
+                  animate = animationOptions(interval = 1000, loop = FALSE))
+    } else {
+      selectInput(year_id, "Year", choices = yrs, selected = chosen)
+    }
+  })
 
   output[[paste0(prefix, "_coverage")]] <- renderText({
     req(input[[stat_id]], input[[year_id]])
     stat <- input[[stat_id]]
     yrs <- available_years(data, stat)
-    selected <- input[[year_id]]
+    selected <- as.integer(input[[year_id]])
     n <- sum(data$year == selected & is.finite(data[[stat]]))
-    coverage <- if (length(yrs) == 0) "No valid years" else
-      if (length(yrs) <= 6) paste(yrs, collapse = ", ") else
-        paste0(min(yrs), "–", max(yrs), " (", length(yrs), " years)")
-    paste0(n, " country/territory records with data in ", selected,
+    coverage <- if (length(yrs) <= 6) {
+      paste(yrs, collapse = ", ")
+    } else {
+      paste0(min(yrs), "–", max(yrs), " (", length(yrs), " years)")
+    }
+    paste0(n, " countries/territories with data in ", selected,
            ". Available years: ", coverage,
            ". Gray on the map means unavailable or unmatched data.")
   })
@@ -183,12 +186,11 @@ register_controls <- function(prefix, data, input, output, session) {
 ```
 
 ```{r visualization-functions, include=FALSE}
-# Reusable logarithmic choropleth. The domain is fixed across years within
-# each disease/statistic; raw values remain in hover labels and the legend.
+# Keep map colors fixed across years for each statistic.
 create_disease_map <- function(disease_data, selected_year, selected_stat,
                                disease_name) {
   year_data <- disease_data |>
-    filter(year == selected_year) |>
+    filter(year == .env$selected_year) |>
     transmute(country_code, fill_value = .data[[selected_stat]])
 
   map_data <- world |>
@@ -212,7 +214,7 @@ create_disease_map <- function(disease_data, selected_year, selected_stat,
     paste0(htmltools::htmlEscape(map_data$map_country), ": No data")
   )
 
-  # Explicit legend ticks are in range. Invert log10(x + 1) for readable labels.
+  # Convert legend labels back to the original units.
   breaks <- seq(color_range[1], color_range[2], length.out = 6)
   raw_breaks <- pmax(0, 10^breaks - 1)
   legend_labels <- format_stat(raw_breaks, selected_stat)
@@ -232,7 +234,6 @@ create_disease_map <- function(disease_data, selected_year, selected_stat,
               title = paste(title, selected_year, "Log color scale", sep = "<br>"),
               opacity = 0.9)
 
-  # Keep the map visible even when the selected year has no observations.
   if (!any(is.finite(map_data$fill_value))) {
     m <- m |> addControl("No mapped observations for this year and statistic.",
                          position = "topleft")
@@ -241,12 +242,10 @@ create_disease_map <- function(disease_data, selected_year, selected_stat,
 }
 
 
-# Country history. Completing years preserves gaps instead of drawing a line
-# across missing years. The dashed line marks the year selected for the map.
+# Leave gaps in the line when years are missing.
 create_country_trend <- function(data, disease_name,
                                  country, stat, selected_year) {
 
-  # Filter using the selected country code
   trend <- data |>
     filter(.data$country_code == .env$country) |>
     transmute(
@@ -255,7 +254,6 @@ create_country_trend <- function(data, disease_name,
       country_name
     )
 
-  # Check whether observations are available
   validate(
     need(
       any(is.finite(trend$value)),
@@ -265,12 +263,10 @@ create_country_trend <- function(data, disease_name,
 
   name <- first(trend$country_name)
 
-  # Preserve gaps for missing years
   trend <- trend |>
     select(year, value) |>
     complete(year = seq(min(year), max(year)))
 
-  # Create historical trend chart
   ggplot(trend, aes(year, value)) +
     geom_vline(
       xintercept = selected_year,
@@ -293,35 +289,37 @@ create_country_trend <- function(data, disease_name,
     labs(
       title = name,
       x = "Year",
-      y = stat_title(disease_name, stat)
+      y = paste(strwrap(stat_title(disease_name, stat), 36), collapse = "\n")
     ) +
     chart_theme
 }
 
-# Rank countries using original, untransformed values for the selected year.
+# Rank countries using the original values.
 create_top_countries <- function(data, disease_name, stat, selected_year) {
   top <- data |>
-    filter(year == selected_year, is.finite(.data[[stat]])) |>
-    slice_max(.data[[stat]], n = 10, with_ties = FALSE) |>
+    filter(year == .env$selected_year, is.finite(.data[[stat]])) |>
+    arrange(desc(.data[[stat]]), country_code) |>
+    slice_head(n = 10) |>
     mutate(country_label = paste0(country_name, " (", country_code, ")"),
            country_label = reorder(country_label, .data[[stat]]))
   validate(need(nrow(top) > 0, "No observations for this year and statistic."))
   ggplot(top, aes(country_label, .data[[stat]])) +
     geom_col(fill = disease_colors[[disease_name]], width = 0.73) +
     coord_flip() +
+    scale_x_discrete(labels = label_wrap(24)) +
     scale_y_continuous(labels = label_number(big.mark = ","),
                        expand = expansion(mult = c(0, 0.06))) +
-    labs(x = NULL, y = stat_title(disease_name, stat)) + chart_theme
+    labs(x = NULL, y = paste(strwrap(stat_title(disease_name, stat), 36), collapse = "\n")) +
+    chart_theme + theme(axis.text.y = element_text(size = 10))
 }
 
-# Each disease is compared using the same countries at both endpoints.
-# This avoids a misleading trend caused by changing data coverage.
+# Compare countries with death estimates in both years.
 paired_death_change <- function(data, start_year, end_year) {
   start <- data |>
-    filter(year == start_year, is.finite(deaths)) |>
+    filter(year == .env$start_year, is.finite(deaths)) |>
     select(disease, country_code, start_deaths = deaths)
   end <- data |>
-    filter(year == end_year, is.finite(deaths)) |>
+    filter(year == .env$end_year, is.finite(deaths)) |>
     select(disease, country_code, end_deaths = deaths)
   start |>
     inner_join(end, by = c("disease", "country_code")) |>
@@ -332,10 +330,16 @@ paired_death_change <- function(data, start_year, end_year) {
     mutate(change = (end - start) / start * 100)
 }
 
-reference_change <- paired_death_change(full_data, 2000, 2023)
-reference_coverage <- full_data |>
-  group_by(disease, year) |>
-  summarise(countries = sum(is.finite(deaths)), .groups = "drop")
+health_years <- function(data, disease_name, health_indicator) {
+  data |>
+    filter(disease == .env$disease_name,
+           is.finite(.data[[health_indicator]]),
+           is.finite(incidence_rate)) |>
+    count(year) |>
+    filter(n >= 3) |>
+    pull(year) |>
+    sort()
+}
 ```
 
 <style>
@@ -354,6 +358,14 @@ body, .dashboard-page-wrapper { background: #f0f5f5; }
 .kpi strong { display: block; color: #164e63; font-size: 28px; }
 .kpi span { font-size: 12px; color: #48616b; }
 .story-foot { font-size: 13px; color: #48616b; line-height: 1.55; }
+.chart-stage { overflow-y: auto; }
+.author-grid { display: flex; justify-content: center; gap: 36px; flex-wrap: wrap; margin: 22px 0 8px; }
+.author-profile { text-align: center; }
+.author-profile img { width: 150px; height: 150px; object-fit: cover; border-radius: 50%; border: 3px solid #dbe5e6; }
+.author-profile p { margin-top: 10px; font-weight: 700; color: #173c49; }
+.disease-photo { display: block; width: 100%; max-height: 205px; object-fit: contain; margin-bottom: 15px; }
+.chart-stage table { font-size: 13px; }
+.chart-stage table td, .chart-stage table th { padding: 8px 5px; }
 </style>
 
 
@@ -363,7 +375,7 @@ Overview
 Column {data-width=550}
 -------------------------------------
 
-### Project Overview
+### Project Overview {data-height=800}
 
 <div class="story-intro">
 
@@ -416,9 +428,9 @@ Through our interactive visualizations, we investigate the following questions:
 Use the disease tabs to explore geographic patterns, change the selected year and health indicator, and investigate individual countries. The Comparison page allows you to explore historical progress and relationships between disease burden and health indicators.
 </div>
 
-### Understanding Our Data
+### Understanding Our Data {data-height=310}
 
-Our dataset combines infectious disease estimates from the World Health Organization with additional health indicators from the World Bank.
+Our dataset combines disease estimates from the World Health Organization and health indicators from the World Bank. The app covers `r min(full_data$year)`–`r max(full_data$year)`.
 
 Although these sources provide extensive information, data availability varies across countries, diseases, and years. Missing observations should not be interpreted as zero infections or deaths.
 
@@ -427,24 +439,39 @@ Furthermore, incidence rates are measured differently across the three diseases.
 Our analysis focuses on identifying geographic patterns, historical trends, and associations rather than establishing causal relationships.
 
 
-### About the Authors:{data-height=100}
+### About the Authors {data-height=435}
 
 
-We are currently juniors at St. Olaf college both majoring in statistics and data science. For this final project, we wanted to use the R skills learned in our classwork to build an interactive diseases dashboard. Our goal is to educate people who are not familiar with these diseases because of their geographical locations. Furthermore, we wanted to provide a platform for people interested in infections diseases where they can easily read the data in one place. We hope through this project to educate people and show off how mortal these simple diseases are in different places around the world.
+We are juniors at St. Olaf College studying statistics and data science. For this final project, we wanted to apply the R skills we learned in class to build an interactive infectious disease dashboard. Our goal is to make global health statistics accessible and highlight how the burden of these diseases differs around the world.
 
-
+```{r author-images, echo=FALSE}
+htmltools::div(
+  class = "author-grid",
+  htmltools::div(
+    class = "author-profile",
+    htmltools::tags$img(src = "images/leo.png", alt = "Leo Benson"),
+    htmltools::tags$p("Leo Benson")
+  ),
+  htmltools::div(
+    class = "author-profile",
+    htmltools::tags$img(src = "images/mohamed.png", alt = "Mohamed Takane"),
+    htmltools::tags$p("Mohamed Takane")
+  )
+)
+```
 
 
 Column {data-width=450}
 -------------------------------------
 
-### Malaria
+### Malaria {data-height=465}
 
 
 ```{r overview-malaria-image, echo=FALSE}
 htmltools::tags$img(
   src = "images/malaria.jpg",
-  style = "display:block; width:100%; max-height:250px; object-fit:contain; margin-bottom:15px;"
+  alt = "Malaria illustration",
+  class = "disease-photo"
 )
 ```
 
@@ -457,12 +484,13 @@ Malaria is preventable and treatable through measures such as insecticide-treate
 [Learn more about malaria — WHO](https://www.who.int/health-topics/malaria)
 
 
-### HIV/AIDS
+### HIV/AIDS {data-height=465}
 
 ```{r overview-hiv-image, echo=FALSE}
 htmltools::tags$img(
   src = "images/hiv.jpg",
-  style = "display:block; width:100%; max-height:250px; object-fit:contain; margin-bottom:15px;"
+  alt = "HIV illustration",
+  class = "disease-photo"
 )
 ```
 
@@ -475,12 +503,13 @@ Unlike malaria and tuberculosis, the cases variable in our HIV dataset represent
 [Learn more about HIV/AIDS — WHO](https://www.who.int/health-topics/hiv-aids)
 
 
-### Tuberculosis
+### Tuberculosis {data-height=465}
 
 ```{r overview-tb-image, echo=FALSE}
 htmltools::tags$img(
   src = "images/tuberculosis.jpg",
-  style = "display:block; width:100%; max-height:250px; object-fit:contain; margin-bottom:15px;"
+  alt = "Tuberculosis illustration",
+  class = "disease-photo"
 )
 ```
 
@@ -508,110 +537,69 @@ map_controls("malaria", malaria_data, "Malaria", "NGA")
 register_controls("malaria", malaria_data, input, output, session)
 ```
 
-**Commentary**
+**What stands out?**
 
-Malaria is not distributed equally across the world. The geographic distribution of malaria is particularly concentrated in tropical and subtropical regions, especially sub-Saharan Africa.
+In 2023, Nigeria had the highest estimated case count (68.1 million), followed by the Democratic Republic of the Congo (32.6 million). However, Benin had the highest incidence rate in our data, at about 364 cases per 1,000 people at risk.
 
-In 2023, Nigeria recorded the highest estimated number of malaria cases in our dataset, with approximately 68.1 million cases, followed by the Democratic Republic of the Congo with 32.6 million cases.
-
-However, countries with the highest number of cases do not necessarily have the highest incidence rates. While case counts measure the total burden of malaria, incidence rates account for the population at risk.
-
-**Things to explore**
-
-- How has the geographic distribution of malaria changed over time?
-- Do countries with the highest case counts also have the highest incidence rates?
-- Which countries have experienced reductions in malaria burden?
-
-Use the year slider and statistic selector to investigate these questions.
-
+**Explore:** Select Nigeria’s cases and then incidence. From 2000 to 2023, estimated cases rose from 50.8 million to 68.1 million, while incidence declined from about 402 to 299 per 1,000 people at risk.
 
 Column {data-width=650}
 -------------------------------------
 
-### Global Distribution of Malaria
+### Global Distribution of Malaria {data-height=590}
 
 ```{r malaria-map}
 leafletOutput("malaria_map", height = "520px")
-
 output$malaria_map <- renderLeaflet({
   req(input$malaria_year, input$malaria_stat)
-
   create_disease_map(
-    malaria_data,
-    input$malaria_year,
-    input$malaria_stat,
+    malaria_data, as.integer(input$malaria_year), input$malaria_stat,
     "Malaria"
   )
 })
 ```
 
-### Understanding the Map
+### Understanding the Map {data-height=320}
 
-**Logarithmic color scale**
+Color uses a fixed logarithmic scale across years for the selected statistic. Hover for original values. Gray indicates missing or unmatched data, not zero. Color scales differ by disease and indicator.
 
-We used a logarithmic color scale to account for the large differences in disease statistics across countries. This transformation reduces the influence of extremely large values and makes geographic patterns among countries with lower values more visible. The original values are preserved in the hover labels and map legend to maintain interpretability.
-
-**Understanding the indicators**
-
-- **Cases:** Estimated number of malaria cases.
-- **Deaths:** Estimated number of malaria deaths.
-- **Incidence rate:** Cases per 1,000 population at risk.
-- **Mortality rate:** Deaths per 100,000 population.
-
-Gray countries represent missing or unmatched data, not necessarily the absence of malaria.
-
+- **Cases:** Estimated malaria cases.
+- **Deaths:** Estimated deaths from malaria.
+- **Incidence:** Cases per 1,000 people at risk.
+- **Mortality:** Deaths per 100,000 population.
 
 Column {data-width=460}
 -------------------------------------
 
-### Malaria Burden Over Time {data-height=500}
+### Malaria Burden Over Time {data-height=350}
 
 ```{r malaria-trend}
-plotOutput("malaria_trend", height = "260px")
-
+plotOutput("malaria_trend", height = "275px")
 output$malaria_trend <- renderPlot({
-  req(
-    input$malaria_country,
-    input$malaria_stat,
-    input$malaria_year
-  )
-
+  req(input$malaria_country, input$malaria_stat, input$malaria_year)
   create_country_trend(
-    malaria_data,
-    "Malaria",
-    input$malaria_country,
-    input$malaria_stat,
-    input$malaria_year
+    malaria_data, "Malaria", input$malaria_country,
+    input$malaria_stat, as.integer(input$malaria_year)
   )
 })
 ```
 
-
-
-
-### Countries with the Greatest Malaria Burden {data-height=500}
+### Countries with the Highest Values {data-height=420}
 
 ```{r malaria-top}
-plotOutput("malaria_top", height = "340px")
-
+plotOutput("malaria_top", height = "350px")
 output$malaria_top <- renderPlot({
   req(input$malaria_year, input$malaria_stat)
-
   create_top_countries(
-    malaria_data,
-    "Malaria",
-    input$malaria_stat,
-    input$malaria_year
+    malaria_data, "Malaria", input$malaria_stat,
+    as.integer(input$malaria_year)
   )
 })
 ```
 
+### Reading the Charts {data-height=125}
 
-### Understanding The Plots {data-height=200}
-
-**Country Trends:** The dashed line marks the map year. Missing years create gaps.
-
-**Highest Values:** The ranking uses available observations only and retains original units
+The dashed line marks the map year. Gaps show missing observations. The ranking includes up to 10 countries/territories with available data and uses original values.
 
 
 HIV/AIDS
@@ -627,59 +615,71 @@ map_controls("HIV", HIV_data, "HIV/AIDS", "ZAF")
 register_controls("HIV", HIV_data, input, output, session)
 ```
 
-Our HIV case measure is the estimated number of people living with HIV, not annual new infections. In 2023, South Africa had the largest recorded estimate, at about 7.4 million. Select incidence to explore new infections. Mortality-rate observations occur only in 2001 and 2012 in this dataset.
+**What stands out?**
+
+South Africa had the largest estimated number of people living with HIV in 2023 (7.4 million). Eswatini and Mozambique had the highest estimated incidence that year, at 3 new infections per 1,000 uninfected people.
+
+**Explore:** Select South Africa’s cases and then deaths. From 2000 to 2023, people living with HIV increased from 3.4 million to 7.4 million, while estimated HIV-related deaths fell from 200,000 to 43,000. Prevalence measures people living with HIV, not new infections.
 
 Column {data-width=650}
 -------------------------------------
 
-### Geographic distribution
+### Global Distribution of HIV/AIDS {data-height=590}
 
 ```{r HIV-map}
 leafletOutput("HIV_map", height = "520px")
 output$HIV_map <- renderLeaflet({
   req(input$HIV_year, input$HIV_stat)
-  create_disease_map(HIV_data, input$HIV_year, input$HIV_stat,
-                     "HIV/AIDS")
+  create_disease_map(
+    HIV_data, as.integer(input$HIV_year), input$HIV_stat,
+    "HIV/AIDS"
+  )
 })
 ```
 
+### Understanding the Map {data-height=320}
 
-### Understanding The Plots {data-height=200}
+Color uses a fixed logarithmic scale across years for the selected statistic. Hover for original values. Gray indicates missing or unmatched data, not zero. Color scales differ by disease and indicator.
 
-**Map:** Color uses a fixed logarithmic scale for the selected indicator. Hover to see original values. Gray means no mapped observation; scales are not shared across diseases.
+- **Cases:** People living with HIV (prevalence).
+- **Deaths:** Estimated HIV-related deaths.
+- **Incidence:** New infections per 1,000 uninfected people.
+- **Mortality:** Deaths per 100,000 population.
 
-**Country Trends:** The dashed line marks the map year. Missing years create gaps.
-
-**Highest Values:** The ranking uses available observations only and retains original units
-
+Mortality-rate estimates are available only in 2001 and 2012 in our data.
 
 Column {data-width=460}
 -------------------------------------
 
-### Country Trend
+### HIV/AIDS Burden Over Time {data-height=350}
 
 ```{r HIV-trend}
-plotOutput("HIV_trend", height = "280px")
+plotOutput("HIV_trend", height = "275px")
 output$HIV_trend <- renderPlot({
   req(input$HIV_country, input$HIV_stat, input$HIV_year)
-  create_country_trend(HIV_data, "HIV/AIDS", input$HIV_country,
-                       input$HIV_stat, input$HIV_year)
+  create_country_trend(
+    HIV_data, "HIV/AIDS", input$HIV_country,
+    input$HIV_stat, as.integer(input$HIV_year)
+  )
 })
 ```
 
-
-
-### Countries with the highest values
+### Countries with the Highest Values {data-height=420}
 
 ```{r HIV-top}
-plotOutput("HIV_top", height = "340px")
+plotOutput("HIV_top", height = "350px")
 output$HIV_top <- renderPlot({
   req(input$HIV_year, input$HIV_stat)
-  create_top_countries(HIV_data, "HIV/AIDS", input$HIV_stat,
-                       input$HIV_year)
+  create_top_countries(
+    HIV_data, "HIV/AIDS", input$HIV_stat,
+    as.integer(input$HIV_year)
+  )
 })
 ```
 
+### Reading the Charts {data-height=125}
+
+The dashed line marks the map year. Gaps show missing observations. The ranking includes up to 10 countries/territories with available data and uses original values.
 
 
 Tuberculosis
@@ -695,57 +695,69 @@ map_controls("TB", TB_data, "Tuberculosis", "IDN")
 register_controls("TB", TB_data, input, output, session)
 ```
 
-Tuberculosis incidence is measured per 100,000 population. In 2023, Indonesia had the largest estimated incident case count in our dataset (about 1.09 million). The death and mortality indicators exclude deaths among HIV-positive people.
+**What stands out?**
+
+Indonesia had the most estimated incident TB cases in 2023 (1.09 million). The Marshall Islands and Kiribati had the highest incidence rates in our data (833 and 831 per 100,000 population).
+
+**Explore:** Select Indonesia’s incidence and mortality rates. Between 2000 and 2023, estimated incidence rose from 370 to 389 per 100,000, while mortality excluding HIV-positive people fell from 58 to 44.
 
 Column {data-width=650}
 -------------------------------------
 
-### Geographic distribution {data-height=700}
+### Global Distribution of Tuberculosis {data-height=590}
 
 ```{r TB-map}
-leafletOutput("TB_map", height = "520")
+leafletOutput("TB_map", height = "520px")
 output$TB_map <- renderLeaflet({
   req(input$TB_year, input$TB_stat)
-  create_disease_map(TB_data, input$TB_year, input$TB_stat,
-                     "Tuberculosis")
+  create_disease_map(
+    TB_data, as.integer(input$TB_year), input$TB_stat,
+    "Tuberculosis"
+  )
 })
 ```
 
-### Understanding The Plots {data-height=200}
+### Understanding the Map {data-height=320}
 
-**Map:** Color uses a fixed logarithmic scale for the selected indicator. Hover to see original values. Gray means no mapped observation; scales are not shared across diseases.
+Color uses a fixed logarithmic scale across years for the selected statistic. Hover for original values. Gray indicates missing or unmatched data, not zero. Color scales differ by disease and indicator.
 
-**Country Trends:** The dashed line marks the map year. Missing years create gaps.
-
-**Highest Values:** The ranking uses available observations only and retains original units
-
+- **Cases:** Estimated incident TB cases.
+- **Deaths:** Estimated TB deaths among HIV-negative people.
+- **Incidence:** Cases per 100,000 population.
+- **Mortality:** HIV-negative TB deaths per 100,000 population.
 
 Column {data-width=460}
 -------------------------------------
 
-### Country Trend {data-height=430}
+### Tuberculosis Burden Over Time {data-height=350}
 
 ```{r TB-trend}
-plotOutput("TB_trend", height = "280px")
+plotOutput("TB_trend", height = "275px")
 output$TB_trend <- renderPlot({
   req(input$TB_country, input$TB_stat, input$TB_year)
-  create_country_trend(TB_data, "Tuberculosis", input$TB_country,
-                       input$TB_stat, input$TB_year)
+  create_country_trend(
+    TB_data, "Tuberculosis", input$TB_country,
+    input$TB_stat, as.integer(input$TB_year)
+  )
 })
 ```
 
-
-
-### Countries with the highest values {data-height=450}
+### Countries with the Highest Values {data-height=420}
 
 ```{r TB-top}
-plotOutput("TB_top", height = "340px")
+plotOutput("TB_top", height = "350px")
 output$TB_top <- renderPlot({
   req(input$TB_year, input$TB_stat)
-  create_top_countries(TB_data, "Tuberculosis", input$TB_stat,
-                       input$TB_year)
+  create_top_countries(
+    TB_data, "Tuberculosis", input$TB_stat,
+    as.integer(input$TB_year)
+  )
 })
 ```
+
+### Reading the Charts {data-height=125}
+
+The dashed line marks the map year. Gaps show missing observations. The ranking includes up to 10 countries/territories with available data and uses original values.
 
 
 Comparison
@@ -757,9 +769,9 @@ Column {.sidebar}
 ### Compare progress
 
 ```{r comparison-controls}
-selectInput("change_start", "Start year", choices = 2000:2025,
+selectInput("change_start", "Start year", choices = sort(unique(full_data$year[is.finite(full_data$deaths)])),
             selected = 2000)
-selectInput("change_end", "End year", choices = 2000:2025,
+selectInput("change_end", "End year", choices = sort(unique(full_data$year[is.finite(full_data$deaths)])),
             selected = 2023)
 ```
 
@@ -773,8 +785,16 @@ selectInput("health_disease", "Disease", choices = diseases,
 selectInput("health_indicator", "Health indicator",
             choices = c("UHC service coverage index" = "UHC",
                         "Life expectancy (years)" = "Life_expectancy"))
-sliderInput("health_year", "Year for health comparison",
-            min = 2000, max = 2024, value = 2023, sep = "")
+uiOutput("health_year_control")
+output$health_year_control <- renderUI({
+  req(input$health_disease, input$health_indicator)
+  yrs <- health_years(full_data, input$health_disease, input$health_indicator)
+  validate(need(length(yrs) > 0, "No years with paired observations."))
+  old_year <- isolate(as.integer(input$health_year))
+  chosen <- if (length(old_year) == 1 && !is.na(old_year) && old_year %in% yrs) old_year else max(yrs)
+  selectInput("health_year", "Year for health comparison",
+              choices = yrs, selected = chosen)
+})
 ```
 
 The scatterplot compares countries for one disease at a time. Different diseases use different incidence denominators.
@@ -782,7 +802,7 @@ The scatterplot compares countries for one disease at a time. Different diseases
 Column {data-width=470}
 -------------------------------------
 
-### How have estimated deaths changed? {data-height=200}
+### Change in Estimated Deaths {data-height=380}
 
 ```{r comparison-deaths}
 change_data <- reactive({
@@ -794,7 +814,7 @@ change_data <- reactive({
   validate(need(nrow(d) > 0, "No matched death observations."))
   d
 })
-plotOutput("death_change", height = "100px")
+plotOutput("death_change", height = "310px")
 output$death_change <- renderPlot({
   d <- change_data()
   ggplot(d, aes(reorder(disease, change), change / 100, fill = disease)) +
@@ -803,11 +823,12 @@ output$death_change <- renderPlot({
     coord_flip() +
     scale_fill_manual(values = disease_colors) +
     scale_y_continuous(labels = label_percent()) +
-    labs(x = NULL, y = "Change in summed deaths") + chart_theme
+    labs(title = paste(input$change_start, "to", input$change_end),
+         x = NULL, y = "Change in summed estimated deaths") + chart_theme
 })
 ```
 
-### Matched country coverage {data-height=100}
+### Matched Country Coverage {data-height=275}
 
 ```{r change-table}
 tableOutput("change_table")
@@ -817,7 +838,7 @@ output$change_table <- renderTable({
               `Start deaths` = comma(start, accuracy = 1),
               `End deaths` = comma(end, accuracy = 1),
               `Change` = percent(change / 100, accuracy = 0.1))
-}, striped = TRUE, bordered = FALSE, spacing = "s")
+}, striped = TRUE, bordered = FALSE, spacing = "s", width = "100%")
 ```
 
 TB deaths exclude deaths among HIV-positive people. Death definitions differ across diseases.
@@ -825,15 +846,19 @@ TB deaths exclude deaths among HIV-positive people. Death definitions differ acr
 Column {data-width=570}
 -------------------------------------
 
-### Is incidence associated with health services or life expectancy? {data-height=550}
+### Incidence and Health Indicators {data-height=520}
 
 ```{r health-scatter}
 health_data <- reactive({
   req(input$health_disease, input$health_indicator, input$health_year)
   selected <- full_data |>
-    filter(disease == input$health_disease, year == input$health_year) |>
+    filter(disease == input$health_disease, year == as.integer(input$health_year)) |>
     mutate(health_value = .data[[input$health_indicator]],
-           income_group = coalesce(income, "Not classified")) |>
+           income_group = factor(
+             coalesce(income, "Not classified"),
+             levels = c("Low income", "Lower middle income",
+                        "Upper middle income", "High income", "Not classified")
+           )) |>
     filter(is.finite(health_value), is.finite(incidence_rate))
   validate(need(nrow(selected) >= 3,
                 "Not enough paired observations. Try another year or indicator."))
@@ -846,15 +871,28 @@ output$health_scatter <- renderPlotly({
   x_title <- if (input$health_indicator == "UHC")
     "UHC service coverage index (0–100)" else "Life expectancy (years)"
 
-  p <- ggplot(d, aes(health_value, incidence_rate, color = income_group)) +
-    geom_point(
-      aes(text = country),
-      size = 2.6,
-      alpha = 0.75
-    ) +
+  y_title <- stat_title(input$health_disease, "incidence_rate")
+
+  # Transform positions but keep the original values in labels.
+  d <- d |>
+    mutate(
+      log_incidence = log10(incidence_rate + 1),
+      hover = paste0(
+        country_name, "<br>", x_title, ": ", round(health_value, 1),
+        "<br>", y_title, ": ", comma(incidence_rate, accuracy = 0.01),
+        "<br>Income group: ", income_group
+      )
+    )
+
+  ticks <- seq(0, max(d$log_incidence), length.out = 6)
+  if (max(ticks) == 0) ticks <- 0
+
+  p <- ggplot(d, aes(health_value, log_incidence, color = income_group,
+                     text = hover)) +
+    geom_point(size = 2.6, alpha = 0.8) +
     scale_y_continuous(
-      trans = "log1p",
-      labels = label_number(big.mark = ",")
+      breaks = ticks,
+      labels = function(x) comma(10^x - 1, accuracy = 0.01)
     ) +
     scale_color_manual(values = c(
       "Low income" = "#C65360",
@@ -865,19 +903,23 @@ output$health_scatter <- renderPlotly({
     )) +
     labs(
       x = x_title,
-      y = stat_title(input$health_disease, "incidence_rate"),
+      y = paste(strwrap(y_title, 34), collapse = "\n"),
       color = "Income group"
     ) + chart_theme
 
-  ggplotly(p, tooltip = "text")
+  ggplotly(p, tooltip = "text") |>
+    plotly::layout(
+      legend = list(orientation = "h", x = 0, y = -0.25),
+      margin = list(b = 110, l = 78, r = 15, t = 15)
+    ) |>
+    config(displaylogo = FALSE)
 })
 
-plotlyOutput("health_scatter", height = "360px")
+plotlyOutput("health_scatter", height = "445px")
 ```
 
 
-
-### Interpretation {data-height=100}
+### Interpretation {data-height=150}
 
 ```{r health-summary}
 textOutput("health_summary")
@@ -894,9 +936,9 @@ output$health_summary <- renderText({
 ```
 
 
-### Understanding The Graphs {data-height=130}
+### Reading the Comparison Charts {data-height=250}
 
-**Incidence Trends:** Each point represents a country or territory with both indicators available. The vertical axis uses a log(1 + x) transformation while retaining original incidence units. Income classifications are those included in the World Bank download and may not represent historical classifications for every year
+**Incidence Trends:** Each point represents a country or territory with both indicators available. The vertical position uses log10(x + 1), while the axis and hover labels retain the original incidence units. Income classifications are those included in the World Bank download and may not represent historical classifications for every year.
 
 Universal health coverage (UHC) here refers to a service coverage index, not a percentage of people insured or a direct measure of access for every individual.
 
@@ -909,27 +951,27 @@ Conclusion & Methods
 Column {data-width=580}
 -------------------------------------
 
-### What did we find?
+### What Did We Find? {data-height=460}
 
-Our analysis shows that the geographic distribution of infectious disease burden differs across diseases, and the experience of individual countries varies. Using the common comparison period of 2000–2023 and keeping countries with death estimates at both endpoints within each disease, estimated deaths declined by approximately **26.0% for malaria**, **66.3% for HIV/AIDS**, and **49.4% for tuberculosis**. These results describe the countries with paired observations, not the entire world, and TB death estimates exclude HIV-positive people.
+**Geographic differences:** In 2023, Nigeria had the highest malaria case estimate (68.1 million), South Africa had the most people living with HIV (7.4 million), and Indonesia had the most incident TB cases (1.09 million). The countries with the highest counts were not necessarily those with the highest incidence rates.
 
-In 2023, the health-service coverage index was negatively associated with malaria incidence (Spearman correlation approximately −0.74, n = 100). Similar negative associations appeared for TB (−0.71, n = 191) and HIV (−0.33, n = 140). These relationships are descriptive; they do not demonstrate that healthcare service coverage causes the differences in disease incidence. Population characteristics, disease transmission, healthcare resources, and reporting can all affect those patterns.
+**Changes over time:** Among countries with estimates at both endpoints, from 2000 to 2023 estimated deaths declined by **25.9% for malaria** (107 matched countries), **66.3% for HIV/AIDS** (137), and **49.4% for TB** (167). These figures are based on matched countries within each disease, not complete worldwide totals. TB deaths exclude HIV-positive people.
 
-The maps also illustrate why absolute counts and rates answer different questions: large populations can have high case counts even when their incidence is relatively low. In addition, HIV prevalence measures people living with the infection and is not a count of newly infected people.
+**Health and development:** In 2023, the UHC service coverage index was negatively associated with incidence for each disease. Spearman's rank correlations were about **−0.74 for malaria** (100 countries), **−0.33 for HIV/AIDS** (140), and **−0.71 for TB** (191). These associations suggest that healthcare coverage and disease burden are worth investigating further, but do not establish cause and effect.
 
-### Limitations and next steps
+### Limitations and Next Steps {data-height=400}
 
-Our global disease dashboard is a tool for observing general trends in Malaria, HIV/AIDS, and Tuberculosis over time; however, it has some notable limitations. First, we were limited to three diseases because of WHO's publicly available data. We identified only three globally relevant diseases that provided our variables of interest, and although these diseases are extremely impactful globally, we were unable to represent many others. Additionally, within each disease, data was limited in many countries and in certain years. While our dashboard provides useful visualizations of disease trends, there is little statistical analysis of health indicators and how they influence disease incidence.
+- Coverage varies by year, country and indicator. In particular, HIV mortality rates are available only for 2001 and 2012 in our data.
+- Incidence denominators differ across diseases. HIV cases describe prevalent infections rather than new infections; TB deaths exclude HIV-positive people.
+- Our plots display point estimates because uncertainty bounds were not retained in the combined CSV.
+- UHC and life expectancy have incomplete coverage. These relationships are observational; geography, income and surveillance could also affect the patterns.
+- Territories without matching boundaries can appear in charts but not on the map.
 
-Our project could serve as a template for further examination of other globally relevant diseases. Future projects could work to acquire the missing data in our dashboard or new data on additional diseases. By acquiring several measures of countries' health services and performing deeper statistical analysis, future projects could complement our visualizations by identifying the most significant contributors to disease incidence.
-
-We hope that others use our publicly available code to add insights and improve our dashboard! Understanding the spread of harmful diseases and the factors that drive their prevalence is important as we strive for a healthier world.
-
-
+Future work could add more diseases, retain uncertainty intervals, standardize comparable rates using population data, and examine more health and economic indicators.
 
 ### Understanding Our Data
 
-Our dataset combines 12,939 disease-country-year observations across 199 countries and territories. The infectious disease statistics were acquired from the [World Health Organization's Global Health Observatory](https://www.who.int/data/gho), while additional health indicators were obtained from the [World Bank](https://data.worldbank.org/).
+Our dataset combines `r scales::comma(nrow(full_data))` disease-country-year observations across `r dplyr::n_distinct(full_data$country_code)` countries and territories. The infectious disease statistics were acquired from the [World Health Organization's Global Health Observatory](https://www.who.int/data/gho), while additional health indicators were obtained from the [World Bank](https://data.worldbank.org/).
 
 Although these sources provide extensive information, data availability varies across countries, diseases, and years. Some statistics are based on estimates rather than directly observed counts, and missing values do not necessarily indicate the absence of a disease.
 
@@ -938,19 +980,19 @@ Additionally, incidence rates are measured differently across the three diseases
 Column {data-width=500}
 -------------------------------------
 
-### Data acquisition and tidying
+### Data Acquisition and Tidying {data-height=315}
 
 We acquired disease estimates from the WHO Global Health Observatory using its public API and the `httr2` package. Our `get_who_data()` function retained country-level observations and both sexes combined where applicable. We used `full_join()` to combine indicator tables by country and year and exported the separate disease datasets with `write_csv()`. We added country-year health indicators using the World Bank's WDI package, then combined the disease data into `full.csv`.
 
-The dashboard verifies unique disease-country-year observations and nonnegative health values, preserves missing values as `NA`, and reuses functions for maps, trends, and rankings. Analysis is based on the uploaded CSV snapshot rather than a new API request at runtime.
+The app reads the saved `full.csv` rather than requesting new data each time. It checks unique disease-country-year observations and nonnegative statistics, preserves missing values as `NA`, and matches country names and boundaries using country codes. It uses `r comma(nrow(full_data))` observations from `r min(full_data$year)` to `r max(full_data$year)` across `r n_distinct(full_data$country_code)` countries and territories.
 
-### Visualization choices
+### Visualization Choices {data-height=265}
 
 We used a logarithmic color scale to account for the large differences in disease statistics across countries. This transformation reduces the influence of extremely large values and makes geographic patterns among countries with lower values more visible. The original values are preserved in the hover labels and map legend to maintain interpretability.
 
 The map uses `log10(x + 1)` so zero values can be displayed without taking the logarithm of zero. The color range is fixed across years for a particular disease and statistic. It is not a common scale across all diseases. The country trend and ranking charts use the original values.
 
-### Indicator definitions
+### Indicator Definitions {data-height=245}
 
 | Measure | Malaria | HIV/AIDS | Tuberculosis |
 |---|---|---|---|
@@ -959,14 +1001,13 @@ The map uses `log10(x + 1)` so zero values can be displayed without taking the l
 | Incidence | per 1,000 at risk | new infections per 1,000 uninfected | per 100,000 population |
 | Mortality | per 100,000 population | per 100,000 population | HIV-negative TB deaths per 100,000 population |
 
-### Sources and reproducibility
+### Sources and Reproducibility {data-height=315}
 
 - [WHO Global Health Observatory](https://www.who.int/data/gho)
 - [WHO GHO OData API](https://www.who.int/data/gho/info/gho-odata-api)
 - [World Bank Open Data](https://data.worldbank.org/)
 - [Natural Earth country boundaries](https://www.naturalearthdata.com/)
-- Source code: use the **Source Code** menu to view the dashboard code. The acquisition documents and `full.csv` are in our project repository. Add the repository's public URL to this section before submission.
+- [Project GitHub repository](https://github.com/Leo-Benson/SDS-264-Final-Project) — acquisition and wrangling documents, combined dataset, and dashboard code.
+- Use the **Source Code** menu to view the dashboard code. To run locally, clone the repository, open the dashboard R Markdown file alongside `full.csv` and the `images/` folder, and select Run Document in RStudio.
 
 Data acquisition and dashboard developed by Leo Benson and Mohamed Akoteye Takane for SDS 264.
-
-
